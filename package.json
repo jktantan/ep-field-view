@@ -72,6 +72,7 @@
     "test:coverage": "vitest run --coverage",
     "test:visual": "playwright test",
     "test:visual:update": "playwright test --update-snapshots",
+    "test:visual:perf": "node scripts/run-visual-perf.mjs",
     "lint": "pnpm run lint:eslint && pnpm run lint:stylelint",
     "lint:eslint": "eslint .",
     "lint:stylelint": "stylelint \"src/**/*.{vue,css}\" \"playground/**/*.{vue,css}\" \"docs/**/*.{vue,css}\"",

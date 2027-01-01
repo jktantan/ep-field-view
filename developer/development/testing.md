@@ -116,21 +116,38 @@ pnpm test:coverage
 
 ```bash
 pnpm exec playwright install chromium-headless-shell   # 首次安装浏览器
-pnpm test:visual                                       # 截图比对（自动复用/启动 dev server）
+pnpm test:visual                                       # 截图比对（自动启动测试 dev server，默认 5180）
 pnpm test:visual:update                                # 有意修改 UI 后更新基线
 ```
 
 - 基线截图必须随改动提交，否则视觉回归形同虚设；
+- 默认视觉测试由 Playwright 启动 playground 测试开发服务器，以严格端口模式监听 `5180`；端口被占用时请停止占用进程，或用 `PLAYWRIGHT_DEV_PORT` 指定空闲端口；
+- 默认 `pnpm test:visual` 只运行 `playground.spec.ts` 截图回归，`long-form.spec.ts` 性能基准会被明确跳过，不能作为 100ms 性能预算的证据；
 - playground 支持 `?text=false`、`?theme=compact`、`?dark=true` 复现固定状态，避免脚本操作 UI 带来的不稳定；
 - 快照使用固定视口（1280×900）、禁用动画并等待字体就绪，像素差异应视为回归。
 
 ### 长表单性能基准
 
-验收目标：200 个文本项切换耗时 ≤100ms。必须对生产构建测量，dev server 有额外编译开销：
+验收目标：200 个文本项的编辑态 ↔ 纯文本态切换，两个方向的中位数都 `< 100ms`（预热后每方向采样 5 次）。必须对生产构建测量，dev server 有额外编译开销。采样方法、结果解读与本机实测记录见 `developer/development/performance-benchmark.md`。
+
+推荐一条命令（自动构建 playground、在 4173 启动生产预览、运行 `tests/visual/long-form.spec.ts`、结束后清理 preview）：
 
 ```bash
+pnpm test:visual:perf
+```
+
+运行前请确保 4173 端口空闲；该脚本以 `--strictPort` 启动 preview，端口被占用会直接报错。
+
+也可手动分两个终端运行（兼容旧流程或调试）：
+
+```bash
+# 终端 A
 pnpm build:playground
-pnpm preview:playground          # 另一个终端，端口 4173
+pnpm preview:playground          # 端口 4173
+
+# 终端 B
+PLAYWRIGHT_BASE_URL=http://localhost:4173 pnpm exec playwright test tests/visual/long-form.spec.ts
+# 或
 PLAYWRIGHT_BASE_URL=http://localhost:4173 pnpm test:visual
 ```
 
@@ -138,12 +155,15 @@ Windows PowerShell：
 
 ```powershell
 $env:PLAYWRIGHT_BASE_URL = "http://localhost:4173"
-pnpm test:visual
+pnpm exec playwright test tests/visual/long-form.spec.ts
 ```
 
-实测（Chromium headless，生产构建）：编辑 → 文本 61.6ms，文本 → 编辑 55.4ms。
+显式 opt-in 规则：
 
-`pnpm test:visual` 默认只跑截图；`long-form.spec.ts` 仅在 `PLAYWRIGHT_BASE_URL` 指向 4173 时执行，避免在 dev server 上产生误报。
+- 默认 `pnpm test:visual` 使用测试 dev server（默认 5180，可由 `PLAYWRIGHT_DEV_PORT` 覆盖），`long-form.spec.ts` 通过 `test.skip` 明确跳过，只运行截图回归；默认视觉测试通过不代表性能基准通过；
+- `long-form.spec.ts` 仅在 `PLAYWRIGHT_BASE_URL` 指向 4173 生产预览（`http://localhost:4173`，也接受 `http://127.0.0.1:4173` 与末尾斜杠），或设置 `PLAYWRIGHT_VISUAL_PERF=1` 时执行；
+- 设置 `PLAYWRIGHT_VISUAL_PERF=1` 但 baseURL 不是 4173 生产预览时，测试会直接失败，避免误测开发服务器；
+- 显式设置 `PLAYWRIGHT_BASE_URL` 后，Playwright 不再启动测试 dev server，由调用方负责启动与清理目标服务（`pnpm test:visual:perf` 会自动完成）；手动使用 `preview:playground` 时，若 4173 被占用 Vite 可能改用下一个端口，此时测试会跳过（设置了 `PLAYWRIGHT_VISUAL_PERF=1` 时则为失败）。
 
 ## 测试原则
 
