@@ -5,6 +5,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { toSerializable } from '../utils/serialization'
 import { isEmptyValue, toText } from '../utils/value'
 
 /**
@@ -53,7 +54,9 @@ const props = withDefaults(
 const empty = computed(() => isEmptyValue(props.value))
 
 const json = computed(() => {
-  const text = JSON.stringify(toSerializable(props.value, new WeakSet()), null, props.space)
+  // 中文：共享序列化工具统一处理全部容器环、BigInt 与无效 Date。
+  // English: The shared serializer handles cycles in every container, BigInt and invalid dates.
+  const text = JSON.stringify(toSerializable(props.value), null, props.space)
   return text ?? toText(props.value)
 })
 
@@ -63,31 +66,4 @@ const preStyle = computed(() => {
     maxHeight: typeof props.maxHeight === 'number' ? `${props.maxHeight}px` : props.maxHeight
   }
 })
-
-function toSerializable(value: unknown, seen: WeakSet<object>): unknown {
-  if (value === null || value === undefined) return value
-  if (typeof value === 'bigint') return value.toString()
-  if (typeof value === 'function' || typeof value === 'symbol') return String(value)
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? String(value) : value.toISOString()
-  if (value instanceof Map) {
-    return Object.fromEntries(
-      [...value.entries()].map(([key, item]) => [String(key), toSerializable(item, seen)] as const)
-    )
-  }
-  if (value instanceof Set) return [...value.values()].map((item) => toSerializable(item, seen))
-  if (Array.isArray(value)) return value.map((item) => toSerializable(item, seen))
-  if (typeof value !== 'object') return value
-
-  // 中文：只记录祖先节点，重复引用仍完整展示，只有真正的环被替换。
-  // English: Only ancestors are tracked, so shared references serialize fully
-  // and only actual cycles become a placeholder.
-  if (seen.has(value)) return '[Circular]'
-  seen.add(value)
-  const result: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value)) {
-    result[key] = toSerializable(item, seen)
-  }
-  seen.delete(value)
-  return result
-}
 </script>

@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import { Fragment, createCommentVNode, createTextVNode, defineComponent, h } from 'vue'
 import type { App } from 'vue'
 import { getByPath, getObjectLabel, isEmptyValue, isSameValue, toText } from '../src/utils/value'
-import { DEFAULT_CONFIG } from '../src/constants'
+import { DEFAULT_CONFIG, GLOBAL_ONLY_CONFIG_KEYS, PROP_OVERRIDABLE_CONFIG_KEYS } from '../src/constants'
 import {
   EP_FIELD_VIEW_CONFIG_KEY,
   createConfig,
@@ -20,6 +20,7 @@ import type { FormatContext } from '../src/formatters/types'
 import type { FieldViewOption } from '../src/types'
 import {
   findComponentVNode,
+  findParentComponent,
   findParentComponentName,
   flattenVNodes,
   getComponentName,
@@ -97,6 +98,33 @@ describe('toText and getObjectLabel', () => {
     expect(getObjectLabel({ label: '标签' })).toBe('标签')
     expect(getObjectLabel({ name: '名称' })).toBe('名称')
     expect(toText({ name: '名称' })).toBe('名称')
+  })
+
+  it('keeps baseline output for objects, label priority, functions and symbols', () => {
+    expect(toText({ id: 1 })).toBe('{"id":1}')
+    expect(toText({ label: '标签', name: '名称' })).toBe('标签')
+    expect(toText({ name: '名称', title: '标题' })).toBe('名称')
+    expect(toText({ title: '标题', text: '文本' })).toBe('标题')
+    expect(toText({ text: '文本' })).toBe('文本')
+    expect(toText({ toJSON: () => ({ a: 1 }) })).toBe('{"a":1}')
+    expect(toText(function demo() {})).toBe('function demo() {}')
+    expect(toText(Symbol('x'))).toBe('Symbol(x)')
+    expect(toText(10n)).toBe('10')
+    expect(toText(new Date(Date.UTC(2024, 4, 20)))).toBe('2024-05-20T00:00:00.000Z')
+  })
+
+  it('returns strings for bigints, circular objects and invalid dates', () => {
+    expect(toText({ a: 1n })).toBe('{"a":"1"}')
+    const cycle: Record<string, unknown> = { id: 1 }
+    cycle.self = cycle
+    expect(toText(cycle)).toBe('{"id":1,"self":"[Circular]"}')
+    expect(toText({ label: '保留', self: cycle })).toBe('保留')
+    const shared = { a: 1 }
+    expect(toText({ x: shared, y: shared })).toBe('{"x":{"a":1},"y":{"a":1}}')
+    expect(toText(new Date('invalid'))).toBe('Invalid Date')
+    const arrayCycle: unknown[] = []
+    arrayCycle.push(arrayCycle)
+    expect(toText(arrayCycle)).toBe('["[Circular]"]')
   })
 })
 
@@ -229,6 +257,10 @@ describe('vnode helpers', () => {
     expect(getTextContent(createTextVNode('t'))).toBe('t')
     expect(getTextContent({ default: () => 'slot' })).toBe('slot')
     expect(getTextContent({ plain: true })).toBe('')
+    // 中文：函数与 Symbol 不是可展示文本，应安全返回空字符串。
+    // English: Functions and Symbols are not displayable text and safely return an empty string.
+    expect(getTextContent(() => {})).toBe('')
+    expect(getTextContent(Symbol('x'))).toBe('')
   })
 
   it('evaluates named slots defensively', () => {
@@ -263,6 +295,33 @@ describe('vnode helpers', () => {
     ).toBeUndefined()
   })
 
+  it('keeps named slot text fallbacks across result shapes and nested throws', () => {
+    expect(getNamedSlotText(h('div', null, { label: () => 0 }), 'label')).toBe('0')
+    expect(getNamedSlotText(h('div', null, { label: () => false }), 'label')).toBe('')
+    expect(getNamedSlotText(h('div', null, { label: () => '' }), 'label')).toBe('')
+    expect(getNamedSlotText(h('div', null, { label: () => undefined }), 'label')).toBe('')
+    expect(getNamedSlotText(h('div', null, { label: () => ({ default: () => 'nested' }) }), 'label')).toBe('nested')
+    expect(getNamedSlotText(h('div', null, { label: () => [h('span', 'a'), 'b'] }), 'label')).toBe('ab')
+    expect(getNamedSlotText(h('div', 'text'), 'label')).toBe('')
+    expect(getNamedSlotText(null, 'label')).toBe('')
+    expect(getNamedSlotVNode(null, 'label')).toBeUndefined()
+    expect(getNamedSlotVNode(h('div', null, { label: () => false }), 'label')).toBe(false)
+    // 中文：插槽返回值的默认插槽抛错时也回退到空字符串，保持旧行为。
+    // English: A nested default slot throwing during extraction also falls back to ''.
+    expect(
+      getNamedSlotText(
+        h('div', null, {
+          label: () => ({
+            default: () => {
+              throw new Error('nested boom')
+            }
+          })
+        }),
+        'label'
+      )
+    ).toBe('')
+  })
+
   it('returns default slot content in every shape', () => {
     const child = h('span')
     // 中文：`h` 会把单个 VNode 规范化为数组，这里手动构造单 VNode children。
@@ -288,6 +347,24 @@ describe('vnode helpers', () => {
     expect(findParentComponentName(instance, new Set(['ElForm']))).toBe('ElForm')
     expect(findParentComponentName(instance, new Set(['Missing']))).toBeUndefined()
     expect(findParentComponentName(null, new Set(['ElForm']))).toBeUndefined()
+  })
+
+  it('returns the matched parent instance and supports anonymous __name components', () => {
+    const namedType = { name: 'ElForm', __name: 'Ignored' }
+    const root = { type: namedType, parent: null }
+    const anonymousType = { __name: 'ElForm' }
+    const mid = { type: anonymousType, parent: root }
+    const leaf = { parent: mid }
+
+    // 中文：name 存在时优先于 __name。
+    // English: `name` takes precedence over `__name` when both exist.
+    expect(findParentComponent({ parent: root }, new Set(['ElForm']))).toEqual({ instance: root, name: 'ElForm' })
+    expect(findParentComponentName({ parent: root }, new Set(['Ignored']))).toBeUndefined()
+    expect(findParentComponent(leaf, new Set(['ElForm']))).toEqual({ instance: mid, name: 'ElForm' })
+    expect(findParentComponentName(leaf, new Set(['ElForm']))).toBe('ElForm')
+    expect(findParentComponent(leaf, new Set(['Missing']))).toBeUndefined()
+    expect(findParentComponent(null, new Set(['ElForm']))).toBeUndefined()
+    expect(findParentComponent(undefined, new Set(['ElForm']))).toBeUndefined()
   })
 })
 
@@ -315,6 +392,34 @@ describe('shared formatters', () => {
     expect(formatGeneric(0, context)).toBe('0')
   })
 
+  it('keeps baseline generic output and label priority', () => {
+    expect(formatGeneric({ label: '对象', id: 1 }, context)).toBe('对象')
+    expect(formatGeneric({ name: '名称' }, context)).toBe('名称')
+    expect(formatGeneric([1, { label: '项' }], context)).toBe('1;项')
+    expect(formatGeneric({ toJSON: () => ({ ok: true }) }, context)).toBe('{"ok":true}')
+    expect(formatGeneric(Symbol('x'), context)).toBe('Symbol(x)')
+    expect(formatGeneric(function demo() {}, context)).toBe('function demo() {}')
+    expect(formatGeneric(new Date(2024, 4, 20), context)).toBe('2024-05-20')
+    const shared = [1]
+    expect(formatGeneric([shared, shared], context)).toBe('1;1')
+  })
+
+  it('falls back safely for bigints, circular objects and invalid dates', () => {
+    expect(formatGeneric({ a: 1n }, context)).toBe('{"a":"1"}')
+    expect(formatGeneric([1n, 2n], context)).toBe('1;2')
+    const cycle: Record<string, unknown> = { id: 1 }
+    cycle.self = cycle
+    expect(formatGeneric(cycle, context)).toBe('{"id":1,"self":"[Circular]"}')
+    expect(formatGeneric({ label: '保留', self: cycle }, context)).toBe('保留')
+    const arrayCycle: unknown[] = []
+    arrayCycle.push(arrayCycle)
+    expect(formatGeneric(arrayCycle, context)).toBe('[Circular]')
+    const nestedCycle: unknown[] = []
+    nestedCycle.push({ nestedCycle })
+    expect(formatGeneric(nestedCycle, context)).toBe('{"nestedCycle":["[Circular]"]}')
+    expect(formatGeneric(new Date('invalid'), context)).toBe('Invalid Date')
+  })
+
   it('finds option labels including object values', () => {
     const options: FieldViewOption[] = [{ label: '北京', value: { id: 1 } }, { value: 'sh' }]
     expect(findOptionLabel(options, { id: 1 }, 'id')).toBe('北京')
@@ -333,6 +438,15 @@ describe('shared formatters', () => {
 })
 
 describe('config', () => {
+  it('exposes disjoint config key lists covering every default key', () => {
+    const defaultKeys = Object.keys(DEFAULT_CONFIG).sort()
+    const listedKeys = [...PROP_OVERRIDABLE_CONFIG_KEYS, ...GLOBAL_ONLY_CONFIG_KEYS].sort()
+    expect(listedKeys).toEqual(defaultKeys)
+    expect(new Set(listedKeys).size).toBe(listedKeys.length)
+    expect(PROP_OVERRIDABLE_CONFIG_KEYS.every((key) => key in DEFAULT_CONFIG)).toBe(true)
+    expect(GLOBAL_ONLY_CONFIG_KEYS.every((key) => key in DEFAULT_CONFIG)).toBe(true)
+  })
+
   it('creates reactive config and installs it on an app', () => {
     const app = { provide: vi.fn(), config: { globalProperties: {} } } as unknown as App
     const config = installConfig(app, { separator: '、' })

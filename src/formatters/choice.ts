@@ -12,7 +12,7 @@ import type { FormatContext } from './types'
  * English: Format radio groups, checkbox groups and standalone choices.
  */
 export function formatOptionGroup(value: unknown, vnode: VNode, context: FormatContext): string {
-  return formatOptionValue(value, extractOptions(vnode, context.optionProps), context)
+  return formatOptionValue(value, context.options ?? extractOptions(vnode, context.optionProps), context)
 }
 
 /**
@@ -26,7 +26,7 @@ export function formatCheckbox(value: unknown, vnode: VNode, context: FormatCont
   if (typeof value === 'boolean' && (trueLabel !== undefined || falseLabel !== undefined)) {
     return value ? String(trueLabel ?? '是') : String(falseLabel ?? '否')
   }
-  const options = extractOptions(vnode, context.optionProps)
+  const options = context.options ?? extractOptions(vnode, context.optionProps)
   if (options.length > 0) return formatOptionValue(value, options, context)
   return formatGeneric(value, context)
 }

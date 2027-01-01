@@ -1,6 +1,16 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import type { ComponentCustomProps, GlobalComponents } from 'vue'
 import type { JsonPreview, TextFormItem, TextFormItemProps } from '../src'
+import type {
+  GLOBAL_ONLY_CONFIG_KEYS,
+  PROP_OVERRIDABLE_CONFIG_KEYS,
+  EpFieldViewConfigKeysConstraint,
+  GlobalOnlyConfigKey,
+  PropOverridableConfigKey,
+  TextFormItemConfigPropsConstraint
+} from '../src/constants'
+import type { FormatContext, FormatContextAliasConstraint } from '../src/formatters/types'
+import type { EpFieldViewConfig, FieldViewOption, FieldViewOptionProps } from '../src/types'
 
 /**
  * 中文：`app.use(EpFieldView)` 会全局注册组件，主入口必须同时增强
@@ -53,5 +63,83 @@ describe('TextFormItem props', () => {
     expectTypeOf<TextFormItemProps['required']>().toEqualTypeOf<boolean | undefined>()
     expectTypeOf<TextFormItemProps['showMessage']>().toEqualTypeOf<boolean | undefined>()
     expectTypeOf<TextFormItemProps['size']>().toEqualTypeOf<'default' | 'large' | 'small' | '' | undefined>()
+  })
+})
+
+/**
+ * 中文：配置键清单必须覆盖 `EpFieldViewConfig` 的全部键，prop 覆盖清单与
+ * 全局清单互不重叠；`TextFormItemProps` 的配置 prop 与配置字段双向一致。
+ * 这些断言由 `vue-tsc --noEmit` 强制执行，运行时为空断言。
+ *
+ * English: The config key lists must cover every `EpFieldViewConfig` key with
+ * disjoint prop and global lists; config props on `TextFormItemProps` must
+ * match the config fields in both directions. These assertions are enforced by
+ * `vue-tsc --noEmit`; the runtime assertions are no-ops.
+ */
+describe('config key lists', () => {
+  it('covers EpFieldViewConfig with disjoint prop and global lists', () => {
+    expectTypeOf<EpFieldViewConfigKeysConstraint>().toEqualTypeOf<true>()
+    expectTypeOf<TextFormItemConfigPropsConstraint>().toEqualTypeOf<true>()
+    expectTypeOf<
+      Exclude<keyof EpFieldViewConfig, PropOverridableConfigKey | GlobalOnlyConfigKey>
+    >().toEqualTypeOf<never>()
+    expectTypeOf<Extract<PropOverridableConfigKey, GlobalOnlyConfigKey>>().toEqualTypeOf<never>()
+    expectTypeOf<(typeof PROP_OVERRIDABLE_CONFIG_KEYS)[number]>().toEqualTypeOf<PropOverridableConfigKey>()
+    expectTypeOf<(typeof GLOBAL_ONLY_CONFIG_KEYS)[number]>().toEqualTypeOf<GlobalOnlyConfigKey>()
+    expectTypeOf<PropOverridableConfigKey>().toEqualTypeOf<
+      | 'emptyText'
+      | 'separator'
+      | 'rangeSeparator'
+      | 'dateFormat'
+      | 'timeFormat'
+      | 'theme'
+      | 'skipValidation'
+      | 'includeAffixes'
+      | 'rateMode'
+      | 'inputTagMode'
+      | 'imageMode'
+      | 'optionProps'
+    >()
+    expectTypeOf<GlobalOnlyConfigKey>().toEqualTypeOf<'activeText' | 'inactiveText' | 'nowrapInTable'>()
+  })
+
+  it('keeps TextFormItem config props aligned with EpFieldViewConfig', () => {
+    expectTypeOf<Pick<TextFormItemProps, PropOverridableConfigKey>>().toEqualTypeOf<
+      Partial<Pick<EpFieldViewConfig, PropOverridableConfigKey>>
+    >()
+  })
+})
+
+/**
+ * 中文：`FormatContext` 的扁平配置字段保留为兼容别名，并与
+ * `EpFieldViewConfig` 同名键保持同步；`optionProps` 保持补齐后的完整映射。
+ * 该断言由 `vue-tsc --noEmit` 强制执行，运行时为空断言。
+ *
+ * English: Flat config fields on `FormatContext` stay as compatibility aliases
+ * in sync with the same-named `EpFieldViewConfig` keys; `optionProps` keeps the
+ * complete mapping with defaults filled. This assertion is enforced by
+ * `vue-tsc --noEmit`; the runtime assertion is a no-op.
+ */
+describe('FormatContext compatibility', () => {
+  it('keeps flat config aliases and optionProps constraints', () => {
+    expectTypeOf<FormatContextAliasConstraint>().toEqualTypeOf<true>()
+    expectTypeOf<FormatContext['config']>().toEqualTypeOf<EpFieldViewConfig>()
+    expectTypeOf<FormatContext['options']>().toEqualTypeOf<FieldViewOption[] | undefined>()
+    expectTypeOf<FormatContext['optionProps']>().toEqualTypeOf<Required<FieldViewOptionProps>>()
+    type AliasKey = Exclude<keyof FormatContext, 'config' | 'options'>
+    expectTypeOf<AliasKey>().toEqualTypeOf<
+      | 'separator'
+      | 'rangeSeparator'
+      | 'dateFormat'
+      | 'timeFormat'
+      | 'optionProps'
+      | 'includeAffixes'
+      | 'rateMode'
+      | 'inputTagMode'
+      | 'imageMode'
+    >()
+    expectTypeOf<Pick<FormatContext, Exclude<AliasKey, 'optionProps'>>>().toEqualTypeOf<
+      Pick<EpFieldViewConfig, Exclude<AliasKey, 'optionProps'>>
+    >()
   })
 })

@@ -9,5 +9,8 @@ import type { FormatContext } from './types'
  * English: Format the selected item of an `el-segmented`.
  */
 export function formatSegmented(value: unknown, vnode: VNode, context: FormatContext): string {
-  return findOptionLabel(extractOptions(vnode, context.optionProps), value) ?? formatGeneric(value, context)
+  return (
+    findOptionLabel(context.options ?? extractOptions(vnode, context.optionProps), value) ??
+    formatGeneric(value, context)
+  )
 }

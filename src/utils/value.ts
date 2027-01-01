@@ -1,3 +1,5 @@
+import { safeStringify } from './serialization'
+
 /**
  * 中文：按点号 / 方括号路径或路径段数组读取嵌套值。
  *
@@ -71,9 +73,12 @@ export function getObjectLabel(value: object): string | undefined {
 }
 
 /**
- * 中文：将原始值转换为字符串。
+ * 中文：将值转换为字符串。普通对象保持 JSON 输出，标签字段优先；
+ * 循环引用、BigInt 与无效 Date 走安全回退，不抛出异常。
  *
- * English: Convert a primitive value to text.
+ * English: Convert a value to text. Plain objects keep JSON output and label
+ * fields take priority; circular references, BigInt and invalid dates use a
+ * safe fallback without throwing.
  */
 export function toText(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -81,7 +86,7 @@ export function toText(value: unknown): string {
   if (typeof value === 'number' || typeof value === 'bigint') return String(value)
   if (typeof value === 'boolean') return value ? 'true' : 'false'
   if (typeof value === 'symbol') return value.toString()
-  if (value instanceof Date) return value.toISOString()
-  if (typeof value === 'object') return getObjectLabel(value) ?? JSON.stringify(value)
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? String(value) : value.toISOString()
+  if (typeof value === 'object') return getObjectLabel(value) ?? safeStringify(value)
   return String(value)
 }

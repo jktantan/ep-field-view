@@ -83,6 +83,28 @@ export function getTextContent(input: unknown): string {
 }
 
 /**
+ * 中文：统一执行命名插槽；插槽不存在、子节点形态不兼容或插槽调用抛错时
+ * 返回 `undefined`，由调用方决定回退值。
+ *
+ * English: Evaluate a named slot uniformly. Returns `undefined` when the slot
+ * is absent, children are not a slots object, or the slot throws; callers pick
+ * their fallback value.
+ */
+function resolveNamedSlot(vnode: VNode | null | undefined, name: string, scope?: unknown): VNodeChild | undefined {
+  const { children } = vnode ?? {}
+  if (!children || typeof children !== 'object' || Array.isArray(children) || isVNode(children)) {
+    return undefined
+  }
+  const slot = (children as Record<string, unknown>)[name]
+  if (typeof slot !== 'function') return undefined
+  try {
+    return (slot as (slotScope?: unknown) => VNodeChild)(scope)
+  } catch {
+    return undefined
+  }
+}
+
+/**
  * 中文：执行组件的命名插槽并返回原始内容。与 `getNamedSlotText` 不同，
  * 这里保留 VNode，以便图标、Tag、自定义结构等富内容完整渲染。
  *
@@ -95,17 +117,7 @@ export function getNamedSlotVNode(
   name: string,
   scope?: unknown
 ): VNodeChild | undefined {
-  const { children } = vnode ?? {}
-  if (!children || typeof children !== 'object' || Array.isArray(children) || isVNode(children)) {
-    return undefined
-  }
-  const slot = (children as Record<string, unknown>)[name]
-  if (typeof slot !== 'function') return undefined
-  try {
-    return (slot as (slotScope?: unknown) => VNodeChild)(scope)
-  } catch {
-    return undefined
-  }
+  return resolveNamedSlot(vnode, name, scope)
 }
 
 /**
@@ -134,14 +146,11 @@ export function getDefaultSlotVNode(vnode: VNode | null | undefined): VNodeChild
  * string when the slot is missing or throws.
  */
 export function getNamedSlotText(vnode: VNode | null | undefined, name: string, scope?: unknown): string {
-  const { children } = vnode ?? {}
-  if (!children || typeof children !== 'object' || Array.isArray(children) || isVNode(children)) {
-    return ''
-  }
-  const slot = (children as Record<string, unknown>)[name]
-  if (typeof slot !== 'function') return ''
   try {
-    return getTextContent((slot as (slotScope?: unknown) => unknown)(scope))
+    // 中文：提取文本时嵌套插槽也可能抛错，保留整体回退到空字符串。
+    // English: Nested slots may also throw during text extraction; keep the
+    // overall fallback to an empty string.
+    return getTextContent(resolveNamedSlot(vnode, name, scope))
   } catch {
     return ''
   }
@@ -205,21 +214,56 @@ export function findComponentVNode(vnodes: VNode[], names: Set<string>): VNode |
 }
 
 /**
- * 中文：沿父组件链向上查找匹配名称的组件。
+ * 中文：父组件链节点需要的最小结构：组件类型与父节点引用。
  *
- * English: Walk up the parent component chain and return the first component
- * matching one of the given names.
+ * English: Minimal shape of a parent-chain node: component type and parent link.
  */
-export function findParentComponentName(
-  instance: { parent: { type: unknown; parent: unknown } | null } | null | undefined,
-  names: Set<string>
-): string | undefined {
-  let current = instance?.parent ?? null
+export interface ParentComponentNode {
+  type: unknown
+  parent?: ParentComponentNode | null
+}
+
+/**
+ * 中文：父组件查找结果：命中的实例与解析后的组件名。
+ *
+ * English: Parent lookup result: the matched instance and its resolved name.
+ */
+export interface ParentComponentMatch<T extends ParentComponentNode = ParentComponentNode> {
+  instance: T
+  name: string
+}
+
+/**
+ * 中文：沿父组件链查找首个名称在 `names` 中的组件，同时返回实例与名称。
+ * 名称解析统一使用 `name ?? __name`，以兼容匿名组件。
+ *
+ * English: Walk up the parent chain and return the first component whose name
+ * is in `names`, together with its instance and resolved name. Names use
+ * `name ?? __name` so anonymous components are supported.
+ */
+export function findParentComponent<T extends ParentComponentNode>(
+  instance: { parent: T | null | undefined } | null | undefined,
+  names: ReadonlySet<string>
+): ParentComponentMatch<T> | undefined {
+  let current: ParentComponentNode | null | undefined = instance?.parent ?? null
   while (current) {
     const type = current.type as ComponentType | null
     const name = type?.name ?? type?.__name
-    if (name && names.has(name)) return name
-    current = current.parent as typeof current
+    if (name && names.has(name)) return { instance: current as T, name }
+    current = current.parent
   }
   return undefined
+}
+
+/**
+ * 中文：沿父组件链向上查找匹配名称的组件名；`findParentComponent` 的薄封装。
+ *
+ * English: Walk up the parent chain and return the matching component name; a
+ * thin wrapper around `findParentComponent`.
+ */
+export function findParentComponentName(
+  instance: { parent: ParentComponentNode | null | undefined } | null | undefined,
+  names: ReadonlySet<string>
+): string | undefined {
+  return findParentComponent(instance, names)?.name
 }

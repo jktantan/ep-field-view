@@ -12,8 +12,7 @@ import type { FormatContext } from './types'
  * `el-tree-select`.
  */
 export function formatSelect(value: unknown, vnode: VNode, context: FormatContext): string {
-  const options = extractOptions(vnode, context.optionProps)
-  const valueKey = readValueKey(vnode)
+  const { options, valueKey } = resolveSelectState(vnode, context)
   if (Array.isArray(value)) {
     return value
       .map((item, index) => formatSelectValue(item, index, vnode, options, context, valueKey))
@@ -29,8 +28,7 @@ export function formatSelect(value: unknown, vnode: VNode, context: FormatContex
  * slot. `el-option`'s label slot only affects the dropdown and is ignored.
  */
 export function resolveSelectDisplay(value: unknown, vnode: VNode, context: FormatContext): VNodeChild | undefined {
-  const options = extractOptions(vnode, context.optionProps)
-  const valueKey = readValueKey(vnode)
+  const { options, valueKey } = resolveSelectState(vnode, context)
   if (Array.isArray(value)) {
     const parts: VNodeChild[] = []
     value.forEach((item, index) => {
@@ -44,15 +42,45 @@ export function resolveSelectDisplay(value: unknown, vnode: VNode, context: Form
   return resolveSelectValueDisplay(value, 0, vnode, options, context, valueKey)
 }
 
+/**
+ * 中文：准备 select 的选项来源与 `value-key`，优先复用上下文已解析的选项。
+ *
+ * English: Prepare the select option source and `value-key`, preferring
+ * options already resolved in the context.
+ */
+function resolveSelectState(
+  vnode: VNode,
+  context: FormatContext
+): { options: FieldViewOption[]; valueKey: string | undefined } {
+  return {
+    options: context.options ?? extractOptions(vnode, context.optionProps),
+    valueKey: readValueKey(vnode)
+  }
+}
+
+/**
+ * 中文：解析单个选中值的显示文本。
+ *
+ * English: Resolve the display label for a single selected value.
+ */
+function resolveSelectLabel(
+  value: unknown,
+  options: FieldViewOption[],
+  context: FormatContext,
+  valueKey: string | undefined
+): string {
+  return findOptionLabel(options, value, valueKey) ?? formatGeneric(value, context)
+}
+
 function formatSelectValue(
   value: unknown,
   index: number,
   vnode: VNode,
   options: FieldViewOption[],
   context: FormatContext,
-  valueKey?: string
+  valueKey: string | undefined
 ): string {
-  const label = findOptionLabel(options, value, valueKey) ?? formatGeneric(value, context)
+  const label = resolveSelectLabel(value, options, context, valueKey)
   // 中文：`#label` 插槽优先于 option label。
   // English: The `#label` slot wins over the option label.
   const custom = getNamedSlotText(vnode, 'label', { index, label, value, selected: true })
@@ -65,9 +93,9 @@ function resolveSelectValueDisplay(
   vnode: VNode,
   options: FieldViewOption[],
   context: FormatContext,
-  valueKey?: string
+  valueKey: string | undefined
 ): VNodeChild | undefined {
-  const label = findOptionLabel(options, value, valueKey) ?? formatGeneric(value, context)
+  const label = resolveSelectLabel(value, options, context, valueKey)
   return getNamedSlotVNode(vnode, 'label', { index, label, value, selected: true })
 }
 

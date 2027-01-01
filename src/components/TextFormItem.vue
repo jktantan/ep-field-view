@@ -33,10 +33,17 @@ import {
   useAttrs,
   useSlots
 } from 'vue'
-import type { ComponentInternalInstance, Ref } from 'vue'
+import type { Ref } from 'vue'
 import { ElFormItem, formContextKey, namespaceContextKey } from 'element-plus'
 import type { FormContext, FormItemInstance } from 'element-plus'
-import { DEFAULT_CONFIG, DEFAULT_OPTION_PROPS } from '../constants'
+import {
+  DEFAULT_CONFIG,
+  DEFAULT_OPTION_PROPS,
+  EL_FORM_COMPONENT_NAMES,
+  GLOBAL_ONLY_CONFIG_KEYS,
+  PROP_OVERRIDABLE_CONFIG_KEYS,
+  TABLE_COMPONENT_NAMES
+} from '../constants'
 import { EP_FIELD_VIEW_CONFIG_KEY } from '../config'
 import type { EpFieldViewConfig, FieldViewOption, FieldViewOptionProps, TextFormItemProps } from '../types'
 import {
@@ -49,7 +56,18 @@ import {
 import type { FormatContext } from '../formatters/types'
 import { observeFormText, readFormText } from '../utils/form-text'
 import { isEmptyValue, getByPath } from '../utils/value'
-import { findComponentVNode, getComponentName } from '../utils/vnode'
+import { findComponentVNode, findParentComponent, findParentComponentName, getComponentName } from '../utils/vnode'
+
+/**
+ * 中文：解析后的组件配置：在 `EpFieldViewConfig` 基础上保证 `optionProps`
+ * 已补齐默认键，便于 `formatContext` 直接派生。
+ *
+ * English: Resolved component config: `optionProps` is guaranteed to have
+ * default keys filled so `formatContext` can derive from it directly.
+ */
+type ResolvedFieldViewConfig = Omit<EpFieldViewConfig, 'optionProps'> & {
+  optionProps: Required<FieldViewOptionProps>
+}
 
 defineOptions({
   name: 'TextFormItem'
@@ -89,7 +107,7 @@ const namespaceRef = inject<Ref<string> | undefined>(namespaceContextKey, undefi
  * context. Keep the parent `ElForm` instance as a fallback and read model/size
  * from its props.
  */
-const parentForm = findParentForm(instance)
+const parentForm = findParentComponent(instance, EL_FORM_COMPONENT_NAMES)?.instance ?? null
 
 function parentFormProp<T>(name: string): T | undefined {
   return (parentForm?.props as Record<string, unknown> | undefined)?.[name] as T | undefined
@@ -159,26 +177,6 @@ onBeforeUpdate(() => {
   revision.value += 1
 })
 
-function setting<K extends keyof EpFieldViewConfig>(
-  key: K,
-  override: EpFieldViewConfig[K] | undefined
-): EpFieldViewConfig[K] {
-  if (override !== undefined) return override
-  return globalConfig[key] ?? DEFAULT_CONFIG[key]
-}
-
-const emptyText = computed(() => setting('emptyText', props.emptyText))
-const separator = computed(() => setting('separator', props.separator))
-const rangeSeparator = computed(() => setting('rangeSeparator', props.rangeSeparator))
-const dateFormat = computed(() => setting('dateFormat', props.dateFormat))
-const timeFormat = computed(() => setting('timeFormat', props.timeFormat))
-const theme = computed(() => setting('theme', props.theme))
-const shouldSkipValidation = computed(() => setting('skipValidation', props.skipValidation))
-const includeAffixes = computed(() => setting('includeAffixes', props.includeAffixes))
-const rateMode = computed(() => setting('rateMode', props.rateMode))
-const inputTagMode = computed(() => setting('inputTagMode', props.inputTagMode))
-const imageMode = computed(() => setting('imageMode', props.imageMode))
-
 /**
  * 中文：匹配父级表单 / 表单项的尺寸，让文本内容同步缩放。
  *
@@ -199,33 +197,34 @@ const optionProps = computed<Required<FieldViewOptionProps>>(() => ({
   ...props.optionProps
 }))
 
-const mergedConfig = computed<EpFieldViewConfig>(() => ({
-  ...DEFAULT_CONFIG,
-  ...globalConfig,
-  emptyText: emptyText.value,
-  separator: separator.value,
-  rangeSeparator: rangeSeparator.value,
-  dateFormat: dateFormat.value,
-  timeFormat: timeFormat.value,
-  theme: theme.value,
-  skipValidation: shouldSkipValidation.value,
-  optionProps: optionProps.value,
-  includeAffixes: includeAffixes.value,
-  rateMode: rateMode.value,
-  inputTagMode: inputTagMode.value,
-  imageMode: imageMode.value
-}))
-
-function findParentForm(target: ComponentInternalInstance | null | undefined): ComponentInternalInstance | null {
-  let current = target?.parent ?? null
-  while (current) {
-    const type = current.type as { name?: string; __name?: string } | null
-    const name = type?.name ?? type?.__name
-    if (name === 'ElForm') return current
-    current = current.parent
+/**
+ * 中文：按配置键清单合并 prop 覆盖、`globalConfig` 与 `DEFAULT_CONFIG`。
+ * prop 显式为 `undefined` 时回退到全局配置，再回退默认值；循环位于
+ * `computed` 内，读取的每个键都会收集响应式依赖。
+ *
+ * English: Merge prop overrides, `globalConfig` and `DEFAULT_CONFIG` by the
+ * config key lists. An explicit `undefined` prop falls back to global config
+ * and then to the default. The loop runs inside `computed`, so every read key
+ * is tracked reactively.
+ */
+const mergedConfig = computed<ResolvedFieldViewConfig>(() => {
+  const merged: Record<string, unknown> = {
+    ...DEFAULT_CONFIG,
+    ...globalConfig
   }
-  return null
-}
+  for (const key of PROP_OVERRIDABLE_CONFIG_KEYS) {
+    if (key === 'optionProps') {
+      merged.optionProps = optionProps.value
+      continue
+    }
+    const override = props[key]
+    merged[key] = override !== undefined ? override : (globalConfig[key] ?? DEFAULT_CONFIG[key])
+  }
+  for (const key of GLOBAL_ONLY_CONFIG_KEYS) {
+    merged[key] = globalConfig[key] ?? DEFAULT_CONFIG[key]
+  }
+  return merged as unknown as ResolvedFieldViewConfig
+})
 
 /**
  * 中文：`el-form` 没有原生 `text` 模式，这里使用扩展属性 `text`（未声明为
@@ -253,18 +252,7 @@ onBeforeUnmount(() => {
 
 const isText = computed(() => props.text ?? formText.value)
 
-function findParentName(names: Set<string>): string | undefined {
-  let current = instance?.parent ?? null
-  while (current) {
-    const type = current.type as { name?: string; __name?: string } | null
-    const name = type?.name ?? type?.__name
-    if (name && names.has(name)) return name
-    current = current.parent
-  }
-  return undefined
-}
-
-const isInTable = Boolean(findParentName(new Set(['ElTable', 'ElTableBody', 'ElTableRow'])))
+const isInTable = Boolean(findParentComponentName(instance, TABLE_COMPONENT_NAMES))
 const nowrap = computed(() => props.nowrap ?? (isInTable && mergedConfig.value.nowrapInTable))
 
 const formVNode = computed(() => {
@@ -319,31 +307,36 @@ const resolvedOptions = computed<FieldViewOption[]>(() =>
   props.options ? props.options : extractOptions(formVNode.value, optionProps.value)
 )
 
-const formatContext = computed<FormatContext>(() => ({
-  config: mergedConfig.value,
-  separator: separator.value,
-  rangeSeparator: rangeSeparator.value,
-  dateFormat: dateFormat.value,
-  timeFormat: timeFormat.value,
-  optionProps: optionProps.value,
-  includeAffixes: includeAffixes.value,
-  rateMode: rateMode.value,
-  inputTagMode: inputTagMode.value,
-  imageMode: imageMode.value
-}))
+const formatContext = computed<FormatContext>(() => {
+  const config = mergedConfig.value
+  return {
+    config,
+    separator: config.separator,
+    rangeSeparator: config.rangeSeparator,
+    dateFormat: config.dateFormat,
+    timeFormat: config.timeFormat,
+    optionProps: config.optionProps,
+    options: resolvedOptions.value,
+    includeAffixes: config.includeAffixes,
+    rateMode: config.rateMode,
+    inputTagMode: config.inputTagMode,
+    imageMode: config.imageMode
+  }
+})
 
 const displayText = computed(() => {
   const value = currentValue.value
   const vnode = formVNode.value
+  const config = mergedConfig.value
   if (props.formatter) {
     const result = props.formatter(value, {
       prop: propPath.value,
       value,
       componentName: getComponentName(vnode),
       options: resolvedOptions.value,
-      separator: separator.value
+      separator: config.separator
     })
-    if (result === null || result === undefined) return emptyText.value
+    if (result === null || result === undefined) return config.emptyText
     return String(result)
   }
   return formatFieldValue(value, vnode, formatContext.value)
@@ -399,8 +392,9 @@ const FORM_ITEM_PROP_KEYS = [
 
 const formItemProps = computed<Record<string, unknown>>(() => {
   const { class: attrClass, style: attrStyle, ...rest } = attrs
+  const config = mergedConfig.value
   const classNames: unknown[] = ['ep-field-view']
-  if (theme.value) classNames.push(`ep-field-view--theme-${theme.value}`)
+  if (config.theme) classNames.push(`ep-field-view--theme-${config.theme}`)
   if (size.value !== 'default') classNames.push(`ep-field-view--size-${size.value}`)
   if (nowrap.value) classNames.push('ep-field-view--nowrap')
   if (isText.value) classNames.push('ep-field-view--text')
@@ -422,7 +416,7 @@ const formItemProps = computed<Record<string, unknown>>(() => {
   if (styleParts.length === 1) result.style = styleParts[0]
   else if (styleParts.length > 1) result.style = styleParts
 
-  const skip = isText.value && shouldSkipValidation.value
+  const skip = isText.value && config.skipValidation
   if (hasPropPath.value && !skip) result.prop = props.prop
   else delete result.prop
 

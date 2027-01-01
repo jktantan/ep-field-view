@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
-import { defineComponent, h, nextTick, reactive, ref, unref } from 'vue'
+import { Fragment, defineComponent, h, nextTick, reactive, ref, unref } from 'vue'
 import type { Plugin, Ref, VNodeChild } from 'vue'
 import {
   ElAutocomplete,
@@ -35,8 +35,11 @@ import {
 } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import TextFormItem from '../src/components/TextFormItem.vue'
+import JsonPreview from '../src/components/JsonPreview.vue'
 import EpFieldView from '../src'
-import type { FieldViewFormatter } from '../src/types'
+import { PROP_OVERRIDABLE_CONFIG_KEYS } from '../src/constants'
+import { EP_FIELD_VIEW_CONFIG_KEY, provideEpFieldViewConfig } from '../src/config'
+import type { EpFieldViewConfig, FieldViewOption, FieldViewFormatter } from '../src/types'
 
 type SlotFactory = (model: Record<string, any>) => VNodeChild
 
@@ -46,7 +49,7 @@ interface MountOptions {
   itemProps?: Record<string, unknown>
   formProps?: Record<string, unknown>
   slot?: SlotFactory
-  textSlot?: (scope: { text: string; value: unknown }) => VNodeChild
+  textSlot?: (scope: { text: string; value: unknown; options: FieldViewOption[] }) => VNodeChild
   labelSlot?: () => VNodeChild
   plugins?: Array<Plugin | [Plugin, Record<string, unknown>]>
 }
@@ -1612,6 +1615,956 @@ describe('long form', () => {
     expect(wrapper.findAll('.ep-field-view__content')).toHaveLength(fieldCount)
     expect(wrapper.text()).toContain('值 199')
     expect(elapsed).toBeLessThan(2000)
+    wrapper.unmount()
+  })
+})
+
+describe('explicit options and option resolution', () => {
+  const cityOptions: FieldViewOption[] = [
+    { label: '甲', value: 1 },
+    { label: '乙', value: 2 }
+  ]
+
+  it('uses explicit options for built-in display, text slot, formatter and expose', async () => {
+    const select = mountItem({
+      model: { city: 1 },
+      itemProps: { prop: 'city', options: cityOptions },
+      slot: (model) => h(ElSelect, { modelValue: model.city })
+    })
+    await nextTick()
+    expect(content(select.wrapper)).toBe('甲')
+    const exposedSelect = select.wrapper.findComponent(TextFormItem).vm as unknown as {
+      options: FieldViewOption[]
+      displayText: string
+    }
+    expect(exposedSelect.options.map((option) => option.label)).toEqual(['甲', '乙'])
+    expect(exposedSelect.displayText).toBe('甲')
+
+    const textSlot = mountItem({
+      model: { city: 1 },
+      itemProps: { prop: 'city', options: cityOptions },
+      slot: (model) => h(ElSelect, { modelValue: model.city }),
+      textSlot: (scope) =>
+        h(
+          'span',
+          { class: 'explicit-text-slot' },
+          `${scope.text}|${scope.options.map((option) => option.label).join(',')}`
+        )
+    })
+    await nextTick()
+    expect(textSlot.wrapper.find('.explicit-text-slot').text()).toBe('甲|甲,乙')
+
+    const formatter: FieldViewFormatter = (value, context) =>
+      `${String(value)}|${context.options.map((option) => option.label).join(',')}`
+    const custom = mountItem({
+      model: { city: 1 },
+      itemProps: { prop: 'city', options: cityOptions, formatter },
+      slot: (model) => h(ElSelect, { modelValue: model.city })
+    })
+    await nextTick()
+    expect(content(custom.wrapper)).toBe('1|甲,乙')
+    select.wrapper.unmount()
+    textSlot.wrapper.unmount()
+    custom.wrapper.unmount()
+  })
+
+  it('prefers explicit options over options declared inside slot components', async () => {
+    const select = mountItem({
+      model: { city: 'bj' },
+      itemProps: {
+        prop: 'city',
+        options: [
+          { label: '显式北京', value: 'bj' },
+          { label: '显式上海', value: 'sh' }
+        ]
+      },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.city },
+          {
+            default: () => [
+              h(ElOption, { label: '插槽北京', value: 'bj' }),
+              h(ElOption, { label: '插槽上海', value: 'sh' })
+            ]
+          }
+        )
+    })
+    const radio = mountItem({
+      model: { radio: 'a' },
+      itemProps: { prop: 'radio', options: [{ label: '显式 A', value: 'a' }] },
+      slot: (model) =>
+        h(ElRadioGroup, { modelValue: model.radio }, { default: () => [h(ElRadio, { value: 'a' }, () => '插槽 A')] })
+    })
+    const checkbox = mountItem({
+      model: { checks: ['x', 'y'] },
+      itemProps: {
+        prop: 'checks',
+        options: [
+          { label: '显式 X', value: 'x' },
+          { label: '显式 Y', value: 'y' }
+        ]
+      },
+      slot: (model) =>
+        h(
+          ElCheckboxGroup,
+          { modelValue: model.checks },
+          {
+            default: () => [
+              h(ElCheckbox, { value: 'x' }, () => '插槽 X'),
+              h(ElCheckbox, { value: 'y' }, () => '插槽 Y')
+            ]
+          }
+        )
+    })
+    const segmented = mountItem({
+      model: { view: 'list' },
+      itemProps: { prop: 'view', options: [{ label: '显式列表', value: 'list' }] },
+      slot: (model) =>
+        h(ElSegmented, {
+          modelValue: model.view,
+          options: [
+            { label: '插槽列表', value: 'list' },
+            { label: '插槽卡片', value: 'card' }
+          ]
+        })
+    })
+    await nextTick()
+    expect(content(select.wrapper)).toBe('显式北京')
+    const exposed = select.wrapper.findComponent(TextFormItem).vm as unknown as {
+      options: FieldViewOption[]
+      displayText: string
+    }
+    expect(exposed.options.map((option) => option.label)).toEqual(['显式北京', '显式上海'])
+    expect(exposed.displayText).toBe('显式北京')
+    expect(content(radio.wrapper)).toBe('显式 A')
+    expect(content(checkbox.wrapper)).toBe('显式 X;显式 Y')
+    expect(content(segmented.wrapper)).toBe('显式列表')
+  })
+
+  it('applies explicit options to choice and segmented components without slot options', async () => {
+    const radio = mountItem({
+      model: { radio: 'a' },
+      itemProps: { prop: 'radio', options: [{ label: '单选甲', value: 'a' }] },
+      slot: (model) => h(ElRadioGroup, { modelValue: model.radio })
+    })
+    const checkbox = mountItem({
+      model: { checkbox: ['x', 'y'] },
+      itemProps: {
+        prop: 'checkbox',
+        options: [
+          { label: '复选 X', value: 'x' },
+          { label: '复选 Y', value: 'y' }
+        ]
+      },
+      slot: (model) => h(ElCheckboxGroup, { modelValue: model.checkbox })
+    })
+    const singleCheckbox = mountItem({
+      model: { agree: true },
+      itemProps: { prop: 'agree', options: [{ label: '已同意', value: true }] },
+      slot: (model) => h(ElCheckbox, { modelValue: model.agree })
+    })
+    const segmented = mountItem({
+      model: { scale: 'week' },
+      itemProps: { prop: 'scale', options: [{ label: '按周', value: 'week' }] },
+      slot: (model) => h(ElSegmented, { modelValue: model.scale, options: [] })
+    })
+    await nextTick()
+    expect(content(radio.wrapper)).toBe('单选甲')
+    expect(content(checkbox.wrapper)).toBe('复选 X;复选 Y')
+    expect(content(singleCheckbox.wrapper)).toBe('已同意')
+    expect(content(segmented.wrapper)).toBe('按周')
+  })
+
+  it('resolves explicit options for object values with value-key', async () => {
+    const { wrapper } = mountItem({
+      model: { city: { id: 2 } },
+      itemProps: {
+        prop: 'city',
+        options: [
+          { label: '显式上海', value: { id: 2 } },
+          { label: '显式北京', value: { id: 1 } }
+        ]
+      },
+      slot: (model) => h(ElSelectV2, { modelValue: model.city, valueKey: 'id', options: [] })
+    })
+    await nextTick()
+    expect(content(wrapper)).toBe('显式上海')
+  })
+
+  it('resolves select label slot rich content from explicit options', async () => {
+    const scopes: Array<{ index: number; label: string; value: unknown }> = []
+    const { wrapper } = mountItem({
+      model: { cities: ['bj', 'sh'] },
+      itemProps: {
+        prop: 'cities',
+        options: [
+          { label: '显式北京', value: 'bj' },
+          { label: '显式上海', value: 'sh' }
+        ]
+      },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.cities, multiple: true },
+          {
+            label: (scope: { index: number; label: string; value: unknown }) => {
+              if (!scopes.some((item) => item.index === scope.index)) scopes.push(scope)
+              return h('span', { class: 'explicit-rich-label' }, `★${scope.label}`)
+            }
+          }
+        )
+    })
+    await nextTick()
+    expect(wrapper.findAll('.explicit-rich-label')).toHaveLength(2)
+    expect(content(wrapper)).toBe('★显式北京;★显式上海')
+    expect(scopes.map((scope) => [scope.index, scope.label, scope.value])).toEqual([
+      [0, '显式北京', 'bj'],
+      [1, '显式上海', 'sh']
+    ])
+  })
+
+  it('keeps select label slot index, undefined and empty-string details', async () => {
+    const scopes: number[] = []
+    const rich = mountItem({
+      model: { cities: ['bj', 'sh', 'gz'] },
+      itemProps: { prop: 'cities' },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.cities, multiple: true },
+          {
+            default: () => [
+              h(ElOption, { label: '北京', value: 'bj' }),
+              h(ElOption, { label: '上海', value: 'sh' }),
+              h(ElOption, { label: '广州', value: 'gz' })
+            ],
+            label: ({ index, label }: { index: number; label: string }) => {
+              if (!scopes.includes(index)) scopes.push(index)
+              if (index === 1) return undefined
+              if (index === 2) return ''
+              return h('span', { class: 'edge-rich-label' }, `${index}:${label}`)
+            }
+          }
+        )
+    })
+    const textSlot = mountItem({
+      model: { cities: ['bj', 'sh'] },
+      itemProps: { prop: 'cities' },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.cities, multiple: true },
+          {
+            default: () => [h(ElOption, { label: '北京', value: 'bj' }), h(ElOption, { label: '上海', value: 'sh' })],
+            label: ({ index, label }: { index: number; label: string }) =>
+              index === 0 ? undefined : h('span', { class: 'fallback-label' }, `★${label}`)
+          }
+        )
+    })
+    await nextTick()
+    expect(scopes).toEqual([0, 1, 2])
+    expect(rich.wrapper.findAll('.edge-rich-label')).toHaveLength(1)
+    expect(content(rich.wrapper)).toBe('0:北京;')
+    expect(rich.wrapper.find('.edge-rich-label').text()).toBe('0:北京')
+    const exposed = textSlot.wrapper.findComponent(TextFormItem).vm as unknown as { displayText: string }
+    expect(exposed.displayText).toBe('北京;★上海')
+    expect(content(textSlot.wrapper)).toBe('★上海')
+  })
+
+  it('resolves options from fragment v-for lists and option groups', async () => {
+    const rows = [
+      { label: '北京', value: 'bj' },
+      { label: '上海', value: 'sh' }
+    ]
+    const { wrapper } = mountItem({
+      model: { city: 'sh' },
+      itemProps: { prop: 'city' },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.city },
+          {
+            default: () => [
+              h(
+                Fragment,
+                null,
+                rows.map((row) => h(ElOption, { key: row.value, label: row.label, value: row.value }))
+              ),
+              h(ElOptionGroup, { label: '华南' }, { default: () => [h(ElOption, { label: '广州', value: 'gz' })] })
+            ]
+          }
+        )
+    })
+    await nextTick()
+    expect(content(wrapper)).toBe('上海')
+    const exposed = wrapper.findComponent(TextFormItem).vm as unknown as {
+      options: FieldViewOption[]
+      displayText: string
+    }
+    expect(exposed.options.map((option) => [option.label, option.value])).toEqual([
+      ['北京', 'bj'],
+      ['上海', 'sh'],
+      ['广州', 'gz']
+    ])
+    expect(exposed.displayText).toBe('上海')
+  })
+})
+
+/**
+ * 中文：配置键分层回归：覆盖全部可由 prop 覆盖的配置键在默认值、全局配置、
+ * prop 覆盖与显式 `undefined` 回退下的表现。
+ *
+ * English: Config-key layering regression: covers every prop-overridable
+ * config key across defaults, global config, prop overrides and explicit
+ * `undefined` fallback.
+ */
+describe('config key layering', () => {
+  type MountedItem = ReturnType<typeof mountItem>['wrapper']
+
+  interface ConfigLayerCase {
+    key: (typeof PROP_OVERRIDABLE_CONFIG_KEYS)[number]
+    globalValue: unknown
+    propValue: unknown
+    expected: { default: unknown; global: unknown; prop: unknown }
+    mount: (configProps: Record<string, unknown>, globalOptions?: Record<string, unknown>) => MountedItem
+    read: (wrapper: MountedItem) => unknown
+  }
+
+  function mountWithConfig(
+    options: Omit<MountOptions, 'itemProps' | 'plugins'> & { itemProps?: Record<string, unknown> },
+    configProps: Record<string, unknown>,
+    globalOptions?: Record<string, unknown>
+  ): MountedItem {
+    return mountItem({
+      ...options,
+      itemProps: { ...options.itemProps, ...configProps },
+      plugins: globalOptions ? [[EpFieldView, globalOptions]] : undefined
+    }).wrapper
+  }
+
+  const CONFIG_LAYER_CASES: ConfigLayerCase[] = [
+    {
+      key: 'emptyText',
+      globalValue: '暂无',
+      propValue: '无值',
+      expected: { default: '-', global: '暂无', prop: '无值' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig({ model: { value: '' }, itemProps: { prop: 'value' } }, configProps, globalOptions),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'separator',
+      globalValue: '|',
+      propValue: '/',
+      expected: { default: 'a;b', global: 'a|b', prop: 'a/b' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig({ model: { value: ['a', 'b'] }, itemProps: { prop: 'value' } }, configProps, globalOptions),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'rangeSeparator',
+      globalValue: '|',
+      propValue: ':',
+      expected: { default: '20~60', global: '20|60', prop: '20:60' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { value: [20, 60] },
+            itemProps: { prop: 'value' },
+            slot: (model) => h(ElSlider, { modelValue: model.value, range: true })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'dateFormat',
+      globalValue: 'YYYY/MM/DD',
+      propValue: 'DD.MM.YYYY',
+      expected: { default: '2024-05-20', global: '2024/05/20', prop: '20.05.2024' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { value: new Date(2024, 4, 20) },
+            itemProps: { prop: 'value' },
+            slot: (model) => h(ElDatePicker, { modelValue: model.value, type: 'date' })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'timeFormat',
+      globalValue: 'HH:mm',
+      propValue: 'HH-mm-ss',
+      expected: { default: '09:15:00', global: '09:15', prop: '09-15-00' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { value: new Date(2024, 4, 20, 9, 15, 0) },
+            itemProps: { prop: 'value' },
+            slot: (model) => h(ElTimePicker, { modelValue: model.value })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'theme',
+      globalValue: 'compact',
+      propValue: 'brand',
+      expected: { default: '', global: 'compact', prop: 'brand' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig({ model: { value: 'x' }, itemProps: { prop: 'value' } }, configProps, globalOptions),
+      read: (wrapper) => {
+        const themeClass = wrapper
+          .find('.ep-field-view')
+          .classes()
+          .find((name) => name.startsWith('ep-field-view--theme-'))
+        return themeClass ? themeClass.slice('ep-field-view--theme-'.length) : ''
+      }
+    },
+    {
+      key: 'skipValidation',
+      globalValue: false,
+      propValue: true,
+      expected: { default: false, global: true, prop: false },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { name: 'x' },
+            itemProps: { prop: 'name' },
+            formProps: { rules: { name: [{ required: true, message: 'required' }] } }
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => wrapper.find('.el-form-item').classes().includes('is-required')
+    },
+    {
+      key: 'includeAffixes',
+      globalValue: false,
+      propValue: true,
+      expected: { default: '100元', global: '100', prop: '100元' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { amount: 100 },
+            itemProps: { prop: 'amount' },
+            slot: (model) => h(ElInput, { modelValue: model.amount }, { append: () => '元' })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => content(wrapper)
+    },
+    {
+      key: 'rateMode',
+      globalValue: 'rate',
+      propValue: 'text',
+      expected: { default: 'text', global: 'rate', prop: 'text' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { score: 4 },
+            itemProps: { prop: 'score' },
+            slot: (model) => h(ElRate, { modelValue: model.score })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => (wrapper.find('.el-rate').exists() ? 'rate' : 'text')
+    },
+    {
+      key: 'inputTagMode',
+      globalValue: 'tag',
+      propValue: 'text',
+      expected: { default: 'text', global: 'tag', prop: 'text' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { tags: ['vue'] },
+            itemProps: { prop: 'tags' },
+            slot: (model) => h(ElInputTag, { modelValue: model.tags })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => (wrapper.find('.ep-field-view__content .el-tag').exists() ? 'tag' : 'text')
+    },
+    {
+      key: 'imageMode',
+      globalValue: 'image',
+      propValue: 'text',
+      expected: { default: 'text', global: 'image', prop: 'text' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { avatar: 'https://example.com/a.png' },
+            itemProps: { prop: 'avatar' },
+            slot: (model) => h(ElImage, { src: model.avatar })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => (wrapper.find('.ep-field-view__image').exists() ? 'image' : 'text')
+    },
+    {
+      key: 'optionProps',
+      globalValue: { label: 'title', value: 'code' },
+      propValue: { label: 'altTitle', value: 'altCode' },
+      expected: { default: '1', global: '甲', prop: '乙' },
+      mount: (configProps, globalOptions) =>
+        mountWithConfig(
+          {
+            model: { city: 1 },
+            itemProps: { prop: 'city' },
+            slot: (model) =>
+              h(ElSelectV2, {
+                modelValue: model.city,
+                options: [{ title: '甲', code: 1, altTitle: '乙', altCode: 1 }]
+              })
+          },
+          configProps,
+          globalOptions
+        ),
+      read: (wrapper) => content(wrapper)
+    }
+  ]
+
+  it('has a case for every prop-overridable config key', () => {
+    expect(CONFIG_LAYER_CASES.map((item) => item.key).sort()).toEqual([...PROP_OVERRIDABLE_CONFIG_KEYS].sort())
+  })
+
+  for (const item of CONFIG_LAYER_CASES) {
+    it(`resolves ${item.key} across prop, global, default and explicit undefined layers`, async () => {
+      const expectCase = async (
+        configProps: Record<string, unknown>,
+        globalOptions: Record<string, unknown> | undefined,
+        expected: unknown
+      ) => {
+        const wrapper = item.mount(configProps, globalOptions)
+        await nextTick()
+        expect(item.read(wrapper)).toEqual(expected)
+        wrapper.unmount()
+      }
+
+      await expectCase({}, undefined, item.expected.default)
+      await expectCase({}, { [item.key]: item.globalValue }, item.expected.global)
+      await expectCase({ [item.key]: item.propValue }, { [item.key]: item.globalValue }, item.expected.prop)
+      await expectCase({ [item.key]: undefined }, { [item.key]: item.globalValue }, item.expected.global)
+      await expectCase({ [item.key]: undefined }, undefined, item.expected.default)
+    })
+  }
+})
+
+/**
+ * 中文：仅全局配置键（`activeText` / `inactiveText` / `nowrapInTable`）
+ * 的默认值与全局覆盖行为。
+ *
+ * English: Defaults and global overrides for global-only config keys
+ * (`activeText`, `inactiveText`, `nowrapInTable`).
+ */
+describe('global-only config keys', () => {
+  it('reads activeText and inactiveText from global config or defaults', async () => {
+    const defaults = mountItem({
+      model: { enabled: false },
+      itemProps: { prop: 'enabled' },
+      slot: (model) => h(ElSwitch, { modelValue: model.enabled })
+    })
+    const global = mountItem({
+      model: { enabled: true },
+      itemProps: { prop: 'enabled' },
+      slot: (model) => h(ElSwitch, { modelValue: model.enabled }),
+      plugins: [[EpFieldView, { activeText: '是', inactiveText: '否' }]]
+    })
+    await nextTick()
+    expect(content(defaults.wrapper)).toBe('关')
+    expect(content(global.wrapper)).toBe('是')
+    defaults.wrapper.unmount()
+    global.wrapper.unmount()
+  })
+
+  it('disables table nowrap via nowrapInTable but lets the nowrap prop override', async () => {
+    const TableParent = defineComponent({
+      name: 'ElTable',
+      setup(_props, { slots }) {
+        return () => h('div', slots.default?.())
+      }
+    })
+    const mountInTable = (
+      itemProps: Record<string, unknown>,
+      plugins: Array<Plugin | [Plugin, Record<string, unknown>]> = []
+    ) =>
+      mount(
+        defineComponent({
+          setup() {
+            return () =>
+              h(TableParent, null, {
+                default: () => h(TextFormItem, { text: true, value: 'Vue', ...itemProps })
+              })
+          }
+        }),
+        { global: { plugins: plugins as Plugin[] } }
+      )
+
+    const globalOff = mountInTable({}, [[EpFieldView, { nowrapInTable: false }]])
+    await nextTick()
+    expect(globalOff.find('.ep-field-view--nowrap').exists()).toBe(false)
+    expect(globalOff.find('.ep-field-view').attributes('style')).toContain('margin-bottom: 0')
+    globalOff.unmount()
+
+    const propOverride = mountInTable({ nowrap: true }, [[EpFieldView, { nowrapInTable: false }]])
+    await nextTick()
+    expect(propOverride.find('.ep-field-view--nowrap').exists()).toBe(true)
+    propOverride.unmount()
+  })
+})
+
+/**
+ * 中文：配置响应性回归：prop 与全局配置变化都应触发重新渲染，显式
+ * `undefined` prop 回退到全局配置。
+ *
+ * English: Config reactivity regression: changes to props and global config
+ * both re-render, and an explicit `undefined` prop falls back to global config.
+ */
+describe('config reactivity', () => {
+  it('tracks prop and global config changes and explicit undefined fallbacks', async () => {
+    const separator = ref<string | undefined>('|')
+    const model = reactive({ cities: ['bj', 'sh'] })
+    let provided: EpFieldViewConfig | undefined
+    const Host = defineComponent({
+      name: 'ReactiveConfigHost',
+      setup() {
+        provided = provideEpFieldViewConfig({ separator: '、' })
+        return () =>
+          h(ElForm, { model, text: true } as Record<string, unknown>, {
+            default: () =>
+              h(
+                TextFormItem,
+                { prop: 'cities', separator: separator.value },
+                {
+                  default: () =>
+                    h(
+                      ElSelect,
+                      { modelValue: model.cities, multiple: true },
+                      {
+                        default: () => [
+                          h(ElOption, { label: '北京', value: 'bj' }),
+                          h(ElOption, { label: '上海', value: 'sh' })
+                        ]
+                      }
+                    )
+                }
+              )
+          })
+      }
+    })
+    const wrapper = mount(Host)
+    await nextTick()
+    expect(content(wrapper)).toBe('北京|上海')
+
+    separator.value = '／'
+    await nextTick()
+    expect(content(wrapper)).toBe('北京／上海')
+
+    separator.value = undefined
+    await nextTick()
+    expect(content(wrapper)).toBe('北京、上海')
+
+    expect(provided).toBeDefined()
+    provided!.separator = '#'
+    await nextTick()
+    expect(content(wrapper)).toBe('北京#上海')
+    wrapper.unmount()
+  })
+})
+
+/**
+ * 中文：父组件查找与命名插槽回归：匿名 `__name` 表单、表格父组件识别与
+ * 命名插槽抛错回退。
+ *
+ * English: Parent lookup and named slot regression: anonymous `__name` forms,
+ * table parent detection and throwing named slots.
+ */
+describe('parent lookup and named slot regression', () => {
+  it('finds an anonymous parent form via __name for attrs, model and size', async () => {
+    const AnonymousForm = {
+      __name: 'ElForm',
+      props: {
+        model: { type: Object, required: true },
+        size: { type: String, default: undefined }
+      },
+      setup(
+        _props: { model: Record<string, unknown>; size?: string },
+        context: { slots: { default?: () => VNodeChild } }
+      ) {
+        return () => h('div', context.slots.default?.() as any)
+      }
+    }
+    expect((AnonymousForm as { name?: string }).name).toBeUndefined()
+    expect(AnonymousForm.__name).toBe('ElForm')
+
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          return () =>
+            h(
+              AnonymousForm as any,
+              { model: { name: 'Ada', tags: ['a', 'b'] }, size: 'small', text: true },
+              {
+                default: () => [h(TextFormItem, { prop: 'name' }), h(TextFormItem, { prop: 'tags' })]
+              }
+            )
+        }
+      })
+    )
+    await nextTick()
+    expect(wrapper.findAll('.ep-field-view__content').map((item) => item.text())).toEqual(['Ada', 'a;b'])
+    expect(wrapper.find('.ep-field-view').classes()).toContain('ep-field-view--size-small')
+    wrapper.unmount()
+  })
+
+  it('detects table parents by name or __name and applies nowrap and margin', async () => {
+    const createParent = (options: { name?: string; __name?: string }) =>
+      defineComponent({
+        ...options,
+        setup(_props: unknown, { slots }: { slots: { default?: () => VNodeChild } }) {
+          return () => h('div', slots.default?.() as any)
+        }
+      } as any)
+
+    const mountInParent = (parent: unknown, itemProps: Record<string, unknown> = {}) =>
+      mount(
+        defineComponent({
+          setup() {
+            return () =>
+              h(parent as any, null, {
+                default: () => h(TextFormItem, { text: true, value: 'Vue', ...itemProps })
+              })
+          }
+        })
+      )
+
+    for (const parent of [
+      { name: 'ElTable' },
+      { name: 'ElTableBody' },
+      { name: 'ElTableRow' },
+      { __name: 'ElTableRow' }
+    ]) {
+      const wrapper = mountInParent(createParent(parent))
+      await nextTick()
+      const item = wrapper.find('.ep-field-view--nowrap')
+      expect(item.exists()).toBe(true)
+      expect(item.attributes('style')).toContain('margin-bottom: 0')
+      wrapper.unmount()
+    }
+
+    const outside = mountInParent(createParent({ name: 'ElCard' }))
+    await nextTick()
+    expect(outside.find('.ep-field-view--nowrap').exists()).toBe(false)
+    expect(outside.find('.ep-field-view').attributes('style') ?? '').not.toContain('margin-bottom: 0')
+    outside.unmount()
+  })
+
+  it('falls back to the option label when the select label slot throws', async () => {
+    const { wrapper } = mountItem({
+      model: { city: 'bj' },
+      itemProps: { prop: 'city' },
+      slot: (model) =>
+        h(
+          ElSelect,
+          { modelValue: model.city },
+          {
+            default: () => [h(ElOption, { label: '北京', value: 'bj' })],
+            label: () => {
+              throw new Error('slot boom')
+            }
+          }
+        )
+    })
+    await nextTick()
+    expect(content(wrapper)).toBe('北京')
+    wrapper.unmount()
+  })
+})
+
+// 中文：F2/F3/F8 集成回归：BigInt、循环对象、JsonPreview 富内容与 attrs/部分全局配置边界。
+// English: F2/F3/F8 integration regressions: BigInt, cyclic objects, JsonPreview rich content, attrs and partial global config boundaries.
+describe('serialization and attr integration boundaries', () => {
+  it('displays BigInt values as text without throwing', async () => {
+    const { wrapper } = mountItem({
+      model: { big: 9007199254740993n },
+      itemProps: { prop: 'big' }
+    })
+    await nextTick()
+    const contentNode = wrapper.find('.ep-field-view__content')
+    expect(contentNode.exists()).toBe(true)
+    expect(contentNode.text()).toBe('9007199254740993')
+    wrapper.unmount()
+  })
+
+  it('displays cyclic objects with the circular placeholder instead of overflowing', async () => {
+    const cyclic: Record<string, unknown> = { id: 1n }
+    cyclic.self = cyclic
+    const { wrapper } = mountItem({
+      model: { node: cyclic },
+      itemProps: { prop: 'node' }
+    })
+    await nextTick()
+    const contentNode = wrapper.find('.ep-field-view__content')
+    expect(contentNode.exists()).toBe(true)
+    expect(contentNode.text()).toBe('{"id":"1","self":"[Circular]"}')
+    wrapper.unmount()
+  })
+
+  it('renders JsonPreview rich content with BigInt and nested cyclic containers', async () => {
+    const node: Record<string, unknown> = { count: 2n, items: [] as unknown[] }
+    ;(node.items as unknown[]).push(node)
+    const set = new Set<unknown>()
+    set.add(set)
+    const { wrapper } = mountItem({
+      model: { node },
+      itemProps: { prop: 'node' },
+      textSlot: (scope) => h(JsonPreview, { value: { node: scope.value, set }, space: 0 })
+    })
+    await nextTick()
+    const pre = wrapper.find('.ep-field-view__json')
+    expect(pre.exists()).toBe(true)
+    expect(wrapper.find('code').exists()).toBe(true)
+    expect(pre.text()).toBe('{"node":{"count":"2","items":["[Circular]"]},"set":["[Circular]"]}')
+    wrapper.unmount()
+  })
+
+  it('renders selected radio label slots that return plain string or number content', async () => {
+    const stringLabel = mountItem({
+      model: { choice: 'a' },
+      itemProps: { prop: 'choice' },
+      slot: (model) =>
+        h(
+          ElRadioGroup,
+          { modelValue: model.choice },
+          {
+            default: () => [h(ElRadio, { value: 'a' }, () => '纯文本标签')]
+          }
+        )
+    })
+    await nextTick()
+    const stringContent = stringLabel.wrapper.find('.ep-field-view__content')
+    expect(stringContent.exists()).toBe(true)
+    expect(stringContent.text()).toBe('纯文本标签')
+    stringLabel.wrapper.unmount()
+
+    const numberLabel = mountItem({
+      model: { choice: 2 },
+      itemProps: { prop: 'choice' },
+      slot: (model) =>
+        h(
+          ElRadioGroup,
+          { modelValue: model.choice },
+          {
+            default: () => [h(ElRadio, { value: 2 }, () => 42)]
+          }
+        )
+    })
+    await nextTick()
+    const numberContent = numberLabel.wrapper.find('.ep-field-view__content')
+    expect(numberContent.exists()).toBe(true)
+    expect(numberContent.text()).toBe('42')
+    numberLabel.wrapper.unmount()
+  })
+
+  it('renders standalone radio default slots with plain text or number content', async () => {
+    // 中文：独立 el-radio 的自定义内容可能直接是字符串或数字，应通过 ContentRenderer 正常展示。
+    // English: A standalone el-radio default slot can be a plain string or number and should render via ContentRenderer.
+    const stringRadio = mountItem({
+      model: { choice: 'a' },
+      itemProps: { prop: 'choice' },
+      slot: () => h(ElRadio, { value: 'a' }, () => '独立文本')
+    })
+    await nextTick()
+    const stringContent = stringRadio.wrapper.find('.ep-field-view__content')
+    expect(stringContent.exists()).toBe(true)
+    expect(stringContent.text()).toBe('独立文本')
+    stringRadio.wrapper.unmount()
+
+    const numberRadio = mountItem({
+      model: { choice: 2 },
+      itemProps: { prop: 'choice' },
+      slot: () => h(ElRadio, { value: 2 }, () => 42)
+    })
+    await nextTick()
+    const numberContent = numberRadio.wrapper.find('.ep-field-view__content')
+    expect(numberContent.exists()).toBe(true)
+    expect(numberContent.text()).toBe('42')
+    numberRadio.wrapper.unmount()
+  })
+
+  it('falls back to defaults when a partial global config omits keys', async () => {
+    // 中文：直接 provide 部分配置，缺失的自定义/全局键应回退到 DEFAULT_CONFIG。
+    // English: Provide a partial config directly; omitted overridable and global-only keys fall back to DEFAULT_CONFIG.
+    const partial = { separator: '|' } as EpFieldViewConfig
+    const multi = mount(TextFormItem, {
+      props: { text: true, value: ['a', 'b'] },
+      global: { provide: { [EP_FIELD_VIEW_CONFIG_KEY]: partial } }
+    })
+    await nextTick()
+    expect(multi.find('.ep-field-view__content').text()).toBe('a|b')
+    multi.unmount()
+
+    const empty = mount(TextFormItem, {
+      props: { text: true, value: null },
+      global: { provide: { [EP_FIELD_VIEW_CONFIG_KEY]: partial } }
+    })
+    await nextTick()
+    expect(empty.find('.ep-field-view__content--empty').exists()).toBe(true)
+    expect(empty.find('.ep-field-view__content').text()).toBe('-')
+    empty.unmount()
+
+    const switchItem = mount(TextFormItem, {
+      props: { text: true, value: true },
+      slots: { default: () => h(ElSwitch, { modelValue: true }) },
+      global: { provide: { [EP_FIELD_VIEW_CONFIG_KEY]: partial } }
+    })
+    await nextTick()
+    expect(switchItem.find('.ep-field-view__content').text()).toBe('开')
+    switchItem.unmount()
+  })
+
+  it('forwards class and style attrs and merges namespace variables with style attrs', async () => {
+    const wrapper = mount(
+      defineComponent({
+        name: 'AttrHost',
+        setup() {
+          return () =>
+            h(
+              ElConfigProvider,
+              { namespace: 'v3' },
+              {
+                default: () =>
+                  h(TextFormItem, {
+                    text: true,
+                    value: 'Vue',
+                    class: 'custom-field',
+                    style: 'color: red'
+                  })
+              }
+            )
+        }
+      })
+    )
+    await nextTick()
+    const root = wrapper.find('.ep-field-view')
+    expect(root.exists()).toBe(true)
+    expect(root.classes()).toContain('custom-field')
+    const style = root.attributes('style') ?? ''
+    expect(style).toContain('--ep-field-view-source-color')
+    expect(style).toContain('color: red')
+    expect(root.text()).toBe('Vue')
     wrapper.unmount()
   })
 })
