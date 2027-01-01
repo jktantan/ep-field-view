@@ -387,6 +387,29 @@ test('G7: post-publish verification fails after the last attempt', async () => {
   assert.deepEqual(sleeps, [5, 5])
 })
 
+test('G7: default verification window tolerates slow registry propagation', async () => {
+  let calls = 0
+  const sleeps = []
+  await assert.rejects(
+    () =>
+      waitForPublished({
+        version: '9.8.7',
+        fetchImpl: async () => {
+          calls += 1
+          return { status: 404 }
+        },
+        sleep: async (ms) => {
+          sleeps.push(ms)
+        },
+        log: () => {}
+      }),
+    /npm 发布后核验失败（尝试 16 次）/
+  )
+  assert.equal(calls, 16)
+  assert.equal(sleeps.length, 15)
+  assert.ok(sleeps.every((ms) => ms === 15000))
+})
+
 test('local publish guard exits non-zero with bilingual guidance', () => {
   const result = spawnSync(process.execPath, [resolve(projectRoot, 'scripts/refuse-local-publish.mjs')], {
     encoding: 'utf8'

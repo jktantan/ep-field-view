@@ -176,7 +176,7 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 | G4 npm registry 预检    | `scripts/verify-release.mjs`   | 请求 `https://registry.npmjs.org/ep-field-view`：包名匹配、`dist-tags.latest` 是稳定版本、目标版本未存在于 `versions`、目标版本数值大于 `latest`；404 视为包尚不存在；其他 HTTP、网络或解析错误均失败                                                                                                                                                                          |
 | G5 运行时版本           | `scripts/verify-release.mjs`   | Node.js `>= 22.14.0` 且 npm CLI `>= 11.5.1`（发布流程要求）                                                                                                                                                                                                                                                                                                                    |
 | G6 发布包内容           | `scripts/verify-package.mjs`   | `npm pack --dry-run --json --ignore-scripts` 的名称/版本匹配；包含 `package.json`、`README.md`、`LICENSE`、`NOTICE` 及从 `main`/`module`/`types`/`exports` 推导的非通配符入口文件；不含 `.map`、`.tgz`、`.npmrc`、`.env*`、`src/`、`tests/`、`developer/`、`docs/`、`playground/`、`node_modules/`、`.github/`、`.agent-teams/`、`.reasonix/`、`coverage/`、`dist-playground/` |
-| G7 发布后核验           | `scripts/verify-published.mjs` | 轮询 registry（最多 6 次、间隔 10 秒）：目标版本存在、`dist.integrity` 非空、`dist.attestations.url` 为 HTTPS、`dist.attestations.provenance.predicateType` 为 SLSA provenance、`dist-tags.latest` 等于目标版本                                                                                                                                                                |
+| G7 发布后核验           | `scripts/verify-published.mjs` | 轮询 registry（最多 16 次、间隔 15 秒）：目标版本存在、`dist.integrity` 非空、`dist.attestations.url` 为 HTTPS、`dist.attestations.provenance.predicateType` 为 SLSA provenance、`dist-tags.latest` 等于目标版本                                                                                                                                                               |
 
 任一门禁失败都会让工作流失败并阻止进入下一条不可逆步骤（npm publish）。G7 位于 publish 之后，失败不会撤销已发布包。
 
@@ -185,7 +185,7 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 - 顶层 `permissions: {}`；job 仅申请 `contents: read` 与 `id-token: write`，不申请仓库写权限；`id-token: write` 仅用于 provenance，不用于 npm 认证；
 - 使用 environment `npm` 的 required reviewers，发布必须经人工批准；
 - `concurrency.group: npm-publish` 且 `cancel-in-progress: false`，发布串行执行且不会被后来的运行取消；
-- job 总超时 30 分钟；`npm publish` 步骤超时 10 分钟；发布后核验步骤超时 5 分钟；
+- job 总超时 30 分钟；`npm publish` 步骤超时 10 分钟；发布后核验步骤超时 8 分钟（npm 新发布版本可能需要数分钟才对 registry 查询可见）；
 - 不使用 Actions 缓存（`setup-node` 不配置缓存），依赖按 `pnpm install --frozen-lockfile` 安装；
 - `actions/setup-node` 设置 `registry-url: https://registry.npmjs.org`，写入引用 `NODE_AUTH_TOKEN` 的 `.npmrc`；发布步骤注入 `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`，G3 继续校验 `publishConfig.registry`；
 - `secrets.NPM_TOKEN` 仅在 `NPM_TOKEN` 预检与发布步骤读取，不写入文件或日志；npm CLI 在 CI 中升级到 `>= 11.5.1`，用于发布门禁与 provenance。

@@ -54,8 +54,8 @@ export function validatePublishedMetadata(document, version) {
 export async function waitForPublished({
   version,
   fetchImpl = globalThis.fetch,
-  attempts = 6,
-  intervalMs = 10000,
+  attempts = 16,
+  intervalMs = 15000,
   timeoutMs = 15000,
   sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms)),
   log = (message) => process.stdout.write(`${message}\n`)
