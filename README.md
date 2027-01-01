@@ -214,7 +214,7 @@ pnpm docs:dev     # 文档
 pnpm check        # prettier + eslint + stylelint + vue-tsc + vitest
 pnpm build        # 库构建
 pnpm docs:build   # 文档构建
-pnpm release:dry  # 发布预演（release-it）
+pnpm release:dry  # 发布预演（release-it；npm 由正式 Release 的 CI 发布）
 ```
 
 ## 兼容性

@@ -15,13 +15,19 @@
 4. [开发环境](./development/getting-started.md) — 环境、脚本、调试
 5. [测试指南](./development/testing.md) — 用例组织、新增测试
 6. [贡献流程](./development/contributing.md) — 分支、提交、PR
-7. [发布流程](./development/releasing.md) — npm 发布、文档部署
+7. [发布流程](./development/releasing.md) — npmjs 发布（`NPM_TOKEN` 认证 + provenance）、文档部署
 
 ### 计划
 
 8. [开发计划](./plan/roadmap.md)
 9. [升级计划](./plan/upgrade.md)
 10. [BUG 修正计划](./plan/bugfix.md)
+
+### 运营与传播
+
+11. [CSDN 内容目录](./csdn/README.md) — 当前六篇稿件、写作规则与发布状态
+12. [CSDN 技术选题](./csdn/topics.md) — 已写话题盘点、第二批选题与排期
+13. [CSDN 写作规范](./csdn/writing-guide.md) — 技术文章结构、踩坑复盘与发布检查清单
 
 ## 代码地图
 
@@ -59,13 +65,14 @@ pnpm release:dry  # 发布预演（release-it）
 
 ## 文档边界
 
-| 目录 / 文件                              | 受众              | 是否进入 VitePress                 |
-| ---------------------------------------- | ----------------- | ---------------------------------- |
-| `docs/`                                  | 使用者            | 是                                 |
-| `developer/`                             | 维护者、贡献者    | 否                                 |
-| `README.md`                              | 使用者 + 项目概览 | 否                                 |
-| `CHANGELOG.md`                           | 使用者 + 维护者   | 否（`docs/changelog.md` 是其摘要） |
-| `CONTRIBUTING.md` / `RELEASING.md`（根） | GitHub 入口       | 否                                 |
-| `AGENTS.md`                              | AI 代理 / 贡献者  | 否                                 |
+| 目录 / 文件                              | 受众               | 是否进入 VitePress                 |
+| ---------------------------------------- | ------------------ | ---------------------------------- |
+| `docs/`                                  | 使用者             | 是                                 |
+| `developer/`                             | 维护者、贡献者     | 否                                 |
+| `developer/csdn/`                        | 项目运营、内容作者 | 否                                 |
+| `README.md`                              | 使用者 + 项目概览  | 否                                 |
+| `CHANGELOG.md`                           | 使用者 + 维护者    | 否（`docs/changelog.md` 是其摘要） |
+| `CONTRIBUTING.md` / `RELEASING.md`（根） | GitHub 入口        | 否                                 |
+| `AGENTS.md`                              | AI 代理 / 贡献者   | 否                                 |
 
 新增开发者内容请放在本目录对应的子目录中，不要把计划、设计或内部实现说明写进 `docs/`。

@@ -24,7 +24,7 @@ pnpm check        # prettier + eslint + stylelint + vue-tsc + vitest
 pnpm build        # ESM / UMD / CSS / d.ts
 pnpm docs:build   # VitePress 用户文档
 pnpm release:dry  # 发布预演（release-it）
-pnpm release      # 发布：CHANGELOG、tag、npm、GitHub Release
+pnpm release      # 发布：CHANGELOG、提交、tag、GitHub Release（npm 由 CI 发布）
 npm pack --dry-run
 ```
 
@@ -107,6 +107,7 @@ developer/                      设计、开发、计划文档（不进 VitePres
 - 测试：Vitest + jsdom + `@vue/test-utils`；动态文本切换使用 `settle()` 等待 MutationObserver；
 - 富内容测试要断言元素存在，而不仅是文本；
 - 发布：`RELEASING.md` 是入口，完整流程见 `developer/development/releasing.md`；
+- npmjs 发布仅由正式 GitHub Release 触发的 `.github/workflows/npm-publish.yml` 完成（`NPM_TOKEN` 认证 + provenance）；本地 `pnpm release` 不发布 npm，不要手动 `npm publish`；
 - 不要提交 `dist/`、`node_modules/`、`.reasonix/`、`docs/.vitepress/cache|dist/`；
 - 提交信息使用 Conventional Commits（`feat:`、`fix:`、`docs:`、`test:`、`chore:`）。
 
@@ -141,6 +142,8 @@ pnpm docs:dev     # user docs
 pnpm check        # prettier + eslint + stylelint + vue-tsc + vitest
 pnpm build        # ESM / UMD / CSS / d.ts
 pnpm docs:build   # VitePress user docs
+pnpm release:dry  # release dry run (release-it)
+pnpm release      # release: CHANGELOG, commit, tag, GitHub Release (CI publishes npm)
 npm pack --dry-run
 ```
 
@@ -221,6 +224,7 @@ New code must follow this; when editing existing code, fill in the missing langu
 - Vitest + jsdom + `@vue/test-utils`; use `settle()` for dynamic text switching (MutationObserver);
 - Rich-content tests must assert the element exists, not only text;
 - Release entry: `RELEASING.md`; full flow: `developer/development/releasing.md`;
+- npmjs publishing runs only in `.github/workflows/npm-publish.yml`, triggered by a formal GitHub Release (authenticated with `NPM_TOKEN` + provenance); local `pnpm release` does not publish npm, and manual `npm publish` is forbidden;
 - Never commit `dist/`, `node_modules/`, `.reasonix/`, or `docs/.vitepress/cache|dist/`;
 - Use Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 
