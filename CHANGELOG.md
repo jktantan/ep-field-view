@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.4](https://github.com/jktantan/ep-field-view/compare/v0.5.3...v0.5.4) (2027-01-01)
+
+### Fixed
+
+* **release:** keep generated changelog formatted ([c90439f](https://github.com/jktantan/ep-field-view/commit/c90439f71b02acd5bdcde6b4cc9e8179a7f4cfca))
+
+### Chores
+
+* **release:** bump version to 0.5.4 ([8b7e35a](https://github.com/jktantan/ep-field-view/commit/8b7e35a962ec4291dcf21bfe4cf6891268ce239d))
+
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
 ## [0.5.3](https://github.com/jktantan/ep-field-view/compare/v0.5.2...v0.5.3) (2027-01-01)
 
 ### Fixed
