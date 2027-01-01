@@ -9,27 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-* harden formatter option handling and serialization ([b599fe5](https://github.com/jktantan/ep-field-view/commit/b599fe5071da5c3ab9b66b2835d779ec22af9a32))
+- harden formatter option handling and serialization ([b599fe5](https://github.com/jktantan/ep-field-view/commit/b599fe5071da5c3ab9b66b2835d779ec22af9a32))
 
 ### Performance
 
-* optimize dictionary and date formatting ([470e92a](https://github.com/jktantan/ep-field-view/commit/470e92ac295234f584a86dd332ab56915270359d))
+- optimize dictionary and date formatting ([470e92a](https://github.com/jktantan/ep-field-view/commit/470e92ac295234f584a86dd332ab56915270359d))
 
 ### Documentation
 
-* document NPM_TOKEN release flow and developer index ([06cfd57](https://github.com/jktantan/ep-field-view/commit/06cfd570298846787e85f002ccc66886e08cf7c5))
-* record code optimization audit ([343a32b](https://github.com/jktantan/ep-field-view/commit/343a32b20e57da8ee0ba4c939ed6d06f90456c48))
+- document NPM_TOKEN release flow and developer index ([06cfd57](https://github.com/jktantan/ep-field-view/commit/06cfd570298846787e85f002ccc66886e08cf7c5))
+- record code optimization audit ([343a32b](https://github.com/jktantan/ep-field-view/commit/343a32b20e57da8ee0ba4c939ed6d06f90456c48))
 
 ### Tests
 
-* expand formatter and Nuxt runtime coverage ([0726cd7](https://github.com/jktantan/ep-field-view/commit/0726cd7c490d89b28b78ff2869c7deb258ebd439))
-* **perf:** add repeatable long-form benchmark ([8d7e1b3](https://github.com/jktantan/ep-field-view/commit/8d7e1b3732d03f75a969c561f453a140b0dbb15f))
-* **visual:** refresh playground snapshots ([5c30b63](https://github.com/jktantan/ep-field-view/commit/5c30b635155f9535b88ea749f83f358beeb043bc))
+- expand formatter and Nuxt runtime coverage ([0726cd7](https://github.com/jktantan/ep-field-view/commit/0726cd7c490d89b28b78ff2869c7deb258ebd439))
+- **perf:** add repeatable long-form benchmark ([8d7e1b3](https://github.com/jktantan/ep-field-view/commit/8d7e1b3732d03f75a969c561f453a140b0dbb15f))
+- **visual:** refresh playground snapshots ([5c30b63](https://github.com/jktantan/ep-field-view/commit/5c30b635155f9535b88ea749f83f358beeb043bc))
 
 ### Chores
 
-* ignore local CSDN content and agent team state ([7b498b7](https://github.com/jktantan/ep-field-view/commit/7b498b71ad11b7c3600dbddeeacd03a2bf104b4a))
-* **release:** bump version to 0.5.3 ([b6869b6](https://github.com/jktantan/ep-field-view/commit/b6869b6344eeda544b46d16997007385394a51e1))
+- ignore local CSDN content and agent team state ([7b498b7](https://github.com/jktantan/ep-field-view/commit/7b498b71ad11b7c3600dbddeeacd03a2bf104b4a))
+- **release:** bump version to 0.5.3 ([b6869b6](https://github.com/jktantan/ep-field-view/commit/b6869b6344eeda544b46d16997007385394a51e1))
 
 # Changelog
 
