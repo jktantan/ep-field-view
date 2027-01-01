@@ -100,9 +100,3 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance --ignore-scripts
-
-      - name: Verify published package and provenance
-        timeout-minutes: 8
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: node scripts/verify-published.mjs

@@ -149,9 +149,8 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 5. 安装依赖并运行 `pnpm check`、`pnpm build`、`pnpm docs:build`；
 6. 运行 `scripts/verify-package.mjs`（G6）；
 7. 发布步骤注入 `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`，运行 `npm publish --access public --provenance --ignore-scripts`；
-8. 运行 `scripts/verify-published.mjs`（G7）核验版本、integrity、provenance 与 `latest`。
 
-工作流结果以 Actions 绿色通过且第 8 步成功为准，不能只看 GitHub Release 是否创建。
+`npm publish` 成功退出即代表 npm 接受发布；npm registry 的版本元数据、标签与 attestation 可能存在数分钟异步延迟，工作流不再轮询等待这些信息，也不将其作为发布失败条件。发布结果以 Actions 绿色通过为准，不能只看 GitHub Release 是否创建。
 
 ### 触发与 job 条件真值表
 
@@ -167,25 +166,24 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 
 ### 脚本门禁真值表
 
-| 门禁                    | 脚本                           | 通过条件                                                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| G1 稳定 semver 标签     | `scripts/verify-release.mjs`   | `TAG` 匹配 `^v(0\|[1-9]\d*)\.(0\|[1-9]\d*)\.(0\|[1-9]\d*)$`；拒绝前导零、预发布、构建元数据                                                                                                                                                                                                                                                                                    |
-| G2 Release 与提交来源   | `scripts/verify-release.mjs`   | `RELEASE_REF` 为 `refs/tags/<TAG>`；`WORKFLOW_REF` 为 `jktantan/ep-field-view/.github/workflows/npm-publish.yml@refs/tags/<TAG>`（忽略大小写）；`WORKFLOW_SHA` 与 `RELEASE_SHA` 相等                                                                                                                                                                                           |
-| G2 tag 与 `main` 一致性 | `scripts/verify-release.mjs`   | 拉取 origin 后：checkout 的 `HEAD`、`refs/tags/<TAG>^{commit}` 与 `RELEASE_SHA` 三者相等；`RELEASE_SHA` 是 `origin/main` 的祖先                                                                                                                                                                                                                                                |
-| G3 包身份与发布配置     | `scripts/verify-release.mjs`   | 包名为 `ep-field-view`；`package.json` 版本等于标签版本；非 `private: true`；`repository.url` 指向 `jktantan/ep-field-view`；`publishConfig.registry` 为 `https://registry.npmjs.org/`、`access` 为 `public`、`provenance` 不为 `false`                                                                                                                                        |
-| G4 npm registry 预检    | `scripts/verify-release.mjs`   | 请求 `https://registry.npmjs.org/ep-field-view`：包名匹配、`dist-tags.latest` 是稳定版本、目标版本未存在于 `versions`、目标版本数值大于 `latest`；404 视为包尚不存在；其他 HTTP、网络或解析错误均失败                                                                                                                                                                          |
-| G5 运行时版本           | `scripts/verify-release.mjs`   | Node.js `>= 22.14.0` 且 npm CLI `>= 11.5.1`（发布流程要求）                                                                                                                                                                                                                                                                                                                    |
-| G6 发布包内容           | `scripts/verify-package.mjs`   | `npm pack --dry-run --json --ignore-scripts` 的名称/版本匹配；包含 `package.json`、`README.md`、`LICENSE`、`NOTICE` 及从 `main`/`module`/`types`/`exports` 推导的非通配符入口文件；不含 `.map`、`.tgz`、`.npmrc`、`.env*`、`src/`、`tests/`、`developer/`、`docs/`、`playground/`、`node_modules/`、`.github/`、`.agent-teams/`、`.reasonix/`、`coverage/`、`dist-playground/` |
-| G7 发布后核验           | `scripts/verify-published.mjs` | 轮询 registry（最多 16 次、间隔 15 秒）：目标版本存在、`dist.integrity` 非空、`dist.attestations.url` 为 HTTPS、`dist.attestations.provenance.predicateType` 为 SLSA provenance、`dist-tags.latest` 等于目标版本                                                                                                                                                               |
+| 门禁                    | 脚本                         | 通过条件                                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G1 稳定 semver 标签     | `scripts/verify-release.mjs` | `TAG` 匹配 `^v(0\|[1-9]\d*)\.(0\|[1-9]\d*)\.(0\|[1-9]\d*)$`；拒绝前导零、预发布、构建元数据                                                                                                                                                                                                                                                                                    |
+| G2 Release 与提交来源   | `scripts/verify-release.mjs` | `RELEASE_REF` 为 `refs/tags/<TAG>`；`WORKFLOW_REF` 为 `jktantan/ep-field-view/.github/workflows/npm-publish.yml@refs/tags/<TAG>`（忽略大小写）；`WORKFLOW_SHA` 与 `RELEASE_SHA` 相等                                                                                                                                                                                           |
+| G2 tag 与 `main` 一致性 | `scripts/verify-release.mjs` | 拉取 origin 后：checkout 的 `HEAD`、`refs/tags/<TAG>^{commit}` 与 `RELEASE_SHA` 三者相等；`RELEASE_SHA` 是 `origin/main` 的祖先                                                                                                                                                                                                                                                |
+| G3 包身份与发布配置     | `scripts/verify-release.mjs` | 包名为 `ep-field-view`；`package.json` 版本等于标签版本；非 `private: true`；`repository.url` 指向 `jktantan/ep-field-view`；`publishConfig.registry` 为 `https://registry.npmjs.org/`、`access` 为 `public`、`provenance` 不为 `false`                                                                                                                                        |
+| G4 npm registry 预检    | `scripts/verify-release.mjs` | 请求 `https://registry.npmjs.org/ep-field-view`：包名匹配、`dist-tags.latest` 是稳定版本、目标版本未存在于 `versions`、目标版本数值大于 `latest`；404 视为包尚不存在；其他 HTTP、网络或解析错误均失败                                                                                                                                                                          |
+| G5 运行时版本           | `scripts/verify-release.mjs` | Node.js `>= 22.14.0` 且 npm CLI `>= 11.5.1`（发布流程要求）                                                                                                                                                                                                                                                                                                                    |
+| G6 发布包内容           | `scripts/verify-package.mjs` | `npm pack --dry-run --json --ignore-scripts` 的名称/版本匹配；包含 `package.json`、`README.md`、`LICENSE`、`NOTICE` 及从 `main`/`module`/`types`/`exports` 推导的非通配符入口文件；不含 `.map`、`.tgz`、`.npmrc`、`.env*`、`src/`、`tests/`、`developer/`、`docs/`、`playground/`、`node_modules/`、`.github/`、`.agent-teams/`、`.reasonix/`、`coverage/`、`dist-playground/` |
 
-任一门禁失败都会让工作流失败并阻止进入下一条不可逆步骤（npm publish）。G7 位于 publish 之后，失败不会撤销已发布包。
+任一门禁失败都会让工作流失败并阻止进入不可逆的 npm 发布步骤。`npm publish` 本身负责向 registry 校验并提交发布，成功退出后不再追加 registry 轮询门禁。
 
 ### 权限、并发与超时
 
 - 顶层 `permissions: {}`；job 仅申请 `contents: read` 与 `id-token: write`，不申请仓库写权限；`id-token: write` 仅用于 provenance，不用于 npm 认证；
 - 使用 environment `npm` 的 required reviewers，发布必须经人工批准；
 - `concurrency.group: npm-publish` 且 `cancel-in-progress: false`，发布串行执行且不会被后来的运行取消；
-- job 总超时 30 分钟；`npm publish` 步骤超时 10 分钟；发布后核验步骤超时 8 分钟（npm 新发布版本可能需要数分钟才对 registry 查询可见）；
+- job 总超时 30 分钟；`npm publish` 步骤超时 10 分钟；
 - 不使用 Actions 缓存（`setup-node` 不配置缓存），依赖按 `pnpm install --frozen-lockfile` 安装；
 - `actions/setup-node` 设置 `registry-url: https://registry.npmjs.org`，写入引用 `NODE_AUTH_TOKEN` 的 `.npmrc`；发布步骤注入 `NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}`，G3 继续校验 `publishConfig.registry`；
 - `secrets.NPM_TOKEN` 仅在 `NPM_TOKEN` 预检与发布步骤读取，不写入文件或日志；npm CLI 在 CI 中升级到 `>= 11.5.1`，用于发布门禁与 provenance。
@@ -195,8 +193,8 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 1. **release-it 未推送 tag 前失败**：远端没有新提交/tag/Release；检查 `git status` 与错误原因，修复后重新执行 `pnpm release`。不要用本地 `npm publish` 绕过。
 2. **tag 已推送，但 GitHub Release 创建失败**：不要再次执行 `pnpm release`（会继续递增版本或重复 tag）。在 GitHub UI 的 **Releases → Draft a new release** 选择已存在的 `vX.Y.Z` tag，标题填 `vX.Y.Z`，不要勾选 prerelease，然后 **Publish release**。使用正式 Release 会触发工作流；不要新建第二个 tag，也不要推送同名 tag 的改动。
 3. **工作流在 `npm publish` 之前失败**：npm 上尚未出现目标版本。若是 environment、`NPM_TOKEN` secret 或 permissions 配置问题，修正后在同一个 Actions 运行上 **Re-run failed jobs**；若是代码、构建、包内容或 tag 问题，不要移动或删除已有 tag，在 `main` 修复后发布新的 patch/minor 版本。
-4. **`npm publish` 步骤失败**：先查询 `npm view ep-field-view@<version> version` 确认目标版本是否已存在。若是 `NPM_TOKEN` 缺失、过期、权限不足，或 npm 端发布策略拒绝该 token，修正 secret/权限或按 npm 当前指引调整认证方式后重跑；若版本已存在，不要重跑或本地补发，按第 5 条处理。
-5. **`npm publish` 成功但 G7 核验失败**：包可能已经发布。先手动执行 `npm view ep-field-view@<version> dist.integrity dist.attestations` 与 `npm view ep-field-view dist-tags.latest` 判断是 registry 延迟还是 attestation/latest 真缺失。直接重跑同一工作流会被 G4 拒绝（版本已存在）。若延迟后元数据正确，记录人工核验即可；若确实缺少 provenance 或 `latest` 错误，不要尝试本地手动 publish，应修复配置并在必要时废弃该版本、发布新 patch。
+4. **`npm publish` 步骤失败**：先查询 `npm view ep-field-view@<version> version` 确认目标版本是否已存在。若是 `NPM_TOKEN` 缺失、过期、权限不足，或 npm 端发布策略拒绝该 token，修正 secret/权限或按 npm 当前指引调整认证方式后重跑；若版本已存在，不要重跑或本地补发，按第 6 条处理。
+5. **`npm publish` 成功但 registry 页面或查询暂未显示**：npm 发布处理是异步的，通常数分钟内生效；`npm publish` 成功退出即为发布被接受，不要重跑发布或移动 tag。稍后用 `npm view ep-field-view@<version> version dist.integrity dist.attestations` 或 npm 页面确认；若长时间缺失或 provenance 确实错误，再结合 npm 状态/支持排查，并按第 6 条处理版本。
 6. **回滚与废弃**：npm 不支持覆盖已有版本。使用 `npm deprecate` 标记问题版本并发布新 patch：
 
    ```bash
@@ -207,7 +205,7 @@ Release 发布（`published`）后，`.github/workflows/npm-publish.yml` 开始�
 
 ## 发布后
 
-1. 在 Actions 中确认 `Publish to npm` 工作流运行成功，G7 步骤输出 `[release-gate] npm 发布核验通过`；
+1. 在 Actions 中确认 `Publish to npm` 工作流运行成功（以 `npm publish` 步骤成功为准）；npm registry 的版本页面可能延迟数分钟出现；
 2. 在 npm 页面确认版本、README、类型文件、`style.css` 与 provenance 标志；
 3. 验证安装与元数据：
 

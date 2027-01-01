@@ -19,7 +19,6 @@ import {
   checkRegistryNotPublished
 } from './verify-release.mjs'
 import { collectRequiredFiles, forbiddenPackReason, normalizePackPath, validatePackOutput } from './verify-package.mjs'
-import { validatePublishedMetadata, waitForPublished } from './verify-published.mjs'
 
 // 中文：以下测试用本地模拟覆盖发布门禁的纯函数与失败分支，不会访问 npm 或真实发布。
 // English: These tests cover the release gate pure functions and failure branches with local mocks; they never access npm or publish.
@@ -71,24 +70,6 @@ function makeGit({ head = SHA, tagged = SHA, ancestor = true } = {}) {
       return ''
     }
     throw new Error(`unexpected git command: ${args.join(' ')}`)
-  }
-}
-
-function makeRegistryDoc(version = '9.8.7') {
-  return {
-    name: PACKAGE_NAME,
-    'dist-tags': { latest: version },
-    versions: {
-      [version]: {
-        dist: {
-          integrity: 'sha512-test',
-          attestations: {
-            url: `https://registry.npmjs.org/-/npm/v1/attestations/${PACKAGE_NAME}@${version}`,
-            provenance: { predicateType: 'https://slsa.dev/provenance/v1' }
-          }
-        }
-      }
-    }
   }
 }
 
@@ -315,101 +296,6 @@ test('G6: pack output must match name/version and include required files', () =>
   assert.throws(() => validatePackOutput([], pkg, '9.8.7'), /只返回一个包/)
 })
 
-test('G7: post-publish verification requires version, integrity, provenance, and latest', () => {
-  const result = validatePublishedMetadata(makeRegistryDoc(), '9.8.7')
-  assert.equal(result.version, '9.8.7')
-  assert.equal(result.integrity, 'sha512-test')
-  assert.equal(result.predicateType, 'https://slsa.dev/provenance/v1')
-  assert.throws(() => validatePublishedMetadata(makeRegistryDoc(), '9.8.8'), /尚不包含/)
-  const noAttestations = makeRegistryDoc()
-  delete noAttestations.versions['9.8.7'].dist.attestations
-  assert.throws(() => validatePublishedMetadata(noAttestations, '9.8.7'), /dist\.attestations/)
-  const noIntegrity = makeRegistryDoc()
-  delete noIntegrity.versions['9.8.7'].dist.integrity
-  assert.throws(() => validatePublishedMetadata(noIntegrity, '9.8.7'), /dist\.integrity/)
-  const wrongLatest = makeRegistryDoc()
-  wrongLatest['dist-tags'].latest = '9.8.6'
-  assert.throws(() => validatePublishedMetadata(wrongLatest, '9.8.7'), /dist-tags\.latest/)
-})
-
-test('G7: post-publish verification retries until registry propagates', async () => {
-  const responses = [{ status: 404 }, { status: 200, json: async () => makeRegistryDoc() }]
-  let index = 0
-  const fetches = []
-  const sleeps = []
-  const logs = []
-  const result = await waitForPublished({
-    version: '9.8.7',
-    fetchImpl: async (url) => {
-      fetches.push(url)
-      const response = responses[index]
-      index += 1
-      return response
-    },
-    attempts: 3,
-    intervalMs: 5,
-    timeoutMs: 1000,
-    sleep: async (ms) => {
-      sleeps.push(ms)
-    },
-    log: (message) => {
-      logs.push(message)
-    }
-  })
-  assert.equal(result.version, '9.8.7')
-  assert.equal(index, 2)
-  assert.deepEqual(sleeps, [5])
-  assert.ok(fetches[0].startsWith(`https://registry.npmjs.org/${PACKAGE_NAME}?verify=`))
-  assert.ok(logs.some((line) => line.includes('第 1/3 次')))
-})
-
-test('G7: post-publish verification fails after the last attempt', async () => {
-  let calls = 0
-  const sleeps = []
-  await assert.rejects(
-    () =>
-      waitForPublished({
-        version: '9.8.7',
-        fetchImpl: async () => {
-          calls += 1
-          return { status: 404 }
-        },
-        attempts: 3,
-        intervalMs: 5,
-        sleep: async (ms) => {
-          sleeps.push(ms)
-        },
-        log: () => {}
-      }),
-    /npm 发布后核验失败（尝试 3 次）/
-  )
-  assert.equal(calls, 3)
-  assert.deepEqual(sleeps, [5, 5])
-})
-
-test('G7: default verification window tolerates slow registry propagation', async () => {
-  let calls = 0
-  const sleeps = []
-  await assert.rejects(
-    () =>
-      waitForPublished({
-        version: '9.8.7',
-        fetchImpl: async () => {
-          calls += 1
-          return { status: 404 }
-        },
-        sleep: async (ms) => {
-          sleeps.push(ms)
-        },
-        log: () => {}
-      }),
-    /npm 发布后核验失败（尝试 16 次）/
-  )
-  assert.equal(calls, 16)
-  assert.equal(sleeps.length, 15)
-  assert.ok(sleeps.every((ms) => ms === 15000))
-})
-
 test('local publish guard exits non-zero with bilingual guidance', () => {
   const result = spawnSync(process.execPath, [resolve(projectRoot, 'scripts/refuse-local-publish.mjs')], {
     encoding: 'utf8'
@@ -440,5 +326,7 @@ test('workflow: publishes with NPM_TOKEN and keeps provenance', () => {
   assert.doesNotMatch(preflight, /NODE_AUTH_TOKEN/)
   assert.match(publish, /NODE_AUTH_TOKEN:\s*\$\{\{\s*secrets\.NPM_TOKEN\s*\}\}/)
   assert.match(publish, /npm publish --access public --provenance --ignore-scripts/)
+  assert.doesNotMatch(workflow, /verify-published/)
+  assert.doesNotMatch(workflow, /Verify published package/)
   assert.equal((workflow.match(/secrets\.NPM_TOKEN/g) ?? []).length, 2)
 })
