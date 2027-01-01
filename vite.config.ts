@@ -10,7 +10,10 @@ export default defineConfig({
       tsconfigPath: resolve(import.meta.dirname, 'tsconfig.json'),
       include: ['src'],
       insertTypesEntry: true,
-      copyDtsFiles: true
+      // 中文：`src/env.d.ts` 只服务于源码类型检查，不能复制进发布目录 `dist`。
+      // English: `src/env.d.ts` only serves source type-checking and must not
+      // be copied into the published `dist` directory.
+      copyDtsFiles: false
     })
   ],
   build: {

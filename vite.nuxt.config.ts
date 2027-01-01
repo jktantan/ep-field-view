@@ -23,7 +23,10 @@ export default defineConfig({
       fileName: () => 'nuxt.mjs'
     },
     rollupOptions: {
-      external: ['@nuxt/kit', 'vue', 'element-plus', 'dayjs'],
+      // 中文：Nuxt 入口的运行时外部依赖只有 `@nuxt/kit`，其余均为本地源码导入。
+      // English: The Nuxt entry's only runtime external is `@nuxt/kit`; every
+      // other import resolves from local source.
+      external: ['@nuxt/kit'],
       output: { exports: 'named' }
     }
   }
