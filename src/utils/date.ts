@@ -17,4 +17,28 @@ dayjs.extend(weekOfYear)
 dayjs.extend(weekYear)
 dayjs.extend(quarterOfYear)
 
+/**
+ * 中文：当 `valueFormat` 为 `x`/`X` 时，把字符串时间戳转换为 `format` 指定的格式。
+ * 其他 `valueFormat` 或无法转换为有限数值时返回 `null`，由调用方决定后续回退。
+ *
+ * English: Convert a string timestamp to `format` when `valueFormat` is `x`/`X`.
+ * Returns `null` for other value formats or non-finite numbers so callers keep their own fallback.
+ */
+export function formatTimestampInput(value: string, valueFormat: string | undefined, format: string): string | null {
+  if (valueFormat !== 'x' && valueFormat !== 'X') return null
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return null
+  return dayjs(valueFormat === 'X' ? numeric * 1000 : numeric).format(format)
+}
+
+/**
+ * 中文：使用已注册插件的 dayjs 按 `format` 格式化值；无效日期返回 `null`。
+ *
+ * English: Format a value with the plugin-extended dayjs instance using `format`; invalid dates return `null`.
+ */
+export function formatWithDayjs(value: string | number | Date, format: string): string | null {
+  const parsed = dayjs(value)
+  return parsed.isValid() ? parsed.format(format) : null
+}
+
 export default dayjs

@@ -1,6 +1,6 @@
-import dayjs from './utils/date'
+import { formatWithDayjs } from './utils/date'
 import type { FieldViewFormatter, FieldViewFormatterContext, FieldViewOption } from './types'
-import { isEmptyValue, isSameValue, toText } from './utils/value'
+import { isEmptyValue, toText } from './utils/value'
 
 /**
  * 中文：金额格式化预设的配置。
@@ -176,6 +176,15 @@ interface DictionaryEntry {
   label: string
 }
 
+interface DictionaryIndex {
+  /** 中文：非对象值按 `String(value)` 建键，首个插入项优先。 */
+  /** English: Non-object values keyed by `String(value)`, first inserted entry wins. */
+  stringLabels: Map<string, string>
+  /** 中文：对象与 `null`/`undefined` 按身份建键，只匹配同一引用或同一空值。 */
+  /** English: Objects and `null`/`undefined` keyed by identity, matching only the same reference or nullish value. */
+  identityLabels: Map<object | null | undefined, string>
+}
+
 /**
  * 中文：金额格式化预设。
  *
@@ -273,8 +282,7 @@ export function dateFormatter(format = 'YYYY-MM-DD', options: DateFormatterOptio
     const texts = items
       .map((item) => {
         if (isEmptyValue(item)) return ''
-        const parsed = dayjs(item as string | number | Date)
-        return parsed.isValid() ? parsed.format(format) : toText(item)
+        return formatWithDayjs(item as string | number | Date, format) ?? toText(item)
       })
       .filter((item) => item !== '')
     return texts.length > 0 ? texts.join(separator) : null
@@ -302,17 +310,18 @@ export function dateFormatter(format = 'YYYY-MM-DD', options: DateFormatterOptio
  */
 export function dictFormatter(source: DictSource, options: DictFormatterOptions = {}): FieldViewFormatter {
   const entries = normalizeDictionary(source, options)
+  const index = createDictionaryIndex(entries)
   const fallback = options.fallback ?? 'value'
 
   return (value, context) => {
     const separator = options.separator ?? context.separator
     if (Array.isArray(value)) {
       const texts = value
-        .map((item) => resolveDictionaryText(item, entries, fallback))
+        .map((item) => resolveDictionaryText(item, index, fallback))
         .filter((item): item is string => item !== null)
       return texts.length > 0 ? texts.join(separator) : null
     }
-    return resolveDictionaryText(value, entries, fallback)
+    return resolveDictionaryText(value, index, fallback)
   }
 }
 
@@ -390,10 +399,40 @@ function normalizeDictionary(source: DictSource, options: DictFormatterOptions):
   return entries
 }
 
-function resolveDictionaryText(value: unknown, entries: DictionaryEntry[], fallback: DictFallback): string | null {
+/**
+ * 中文：为字典条目预建查找索引，保持 `entries` 顺序下“首个匹配项优先”。
+ * 非对象值（含函数、Symbol、BigInt）按 `String(value)` 归并，因此 `1`、`'1'`、`1n`
+ * 共享同一个键；对象与 `null`/`undefined` 使用身份 Map，各自只匹配同一引用或同一空值。
+ *
+ * English: Build lookup indexes for dictionary entries while keeping the first
+ * match in `entries` order. Non-object values (including functions, symbols and
+ * bigints) share a `String(value)` key, so `1`, `'1'` and `1n` collide by design;
+ * objects and `null`/`undefined` use an identity Map and only match the same
+ * reference or nullish value.
+ */
+function createDictionaryIndex(entries: DictionaryEntry[]): DictionaryIndex {
+  const stringLabels = new Map<string, string>()
+  const identityLabels = new Map<object | null | undefined, string>()
+  for (const entry of entries) {
+    if (typeof entry.value === 'object' || entry.value === undefined) {
+      if (!identityLabels.has(entry.value)) identityLabels.set(entry.value, entry.label)
+      continue
+    }
+    const key = String(entry.value)
+    if (!stringLabels.has(key)) stringLabels.set(key, entry.label)
+  }
+  return { stringLabels, identityLabels }
+}
+
+function resolveDictionaryText(value: unknown, index: DictionaryIndex, fallback: DictFallback): string | null {
   if (isEmptyValue(value)) return null
-  const entry = entries.find((item) => isSameValue(item.value, value))
-  if (entry) return entry.label
+  // 中文：按输入类型选择 O(1) 索引，命中结果与按顺序 `find` 的首个匹配一致。
+  // English: Pick the O(1) index by input type; a hit equals the first match from an ordered `find`.
+  const label =
+    typeof value === 'object' || value === undefined
+      ? index.identityLabels.get(value)
+      : index.stringLabels.get(String(value))
+  if (label !== undefined) return label
 
   if (fallback === 'empty') return null
   if (fallback === 'value') return toText(value)

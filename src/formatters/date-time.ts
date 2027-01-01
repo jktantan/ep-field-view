@@ -1,6 +1,6 @@
 import type { VNode } from 'vue'
 import { DEFAULT_DATE_FORMAT, DEFAULT_DATE_FORMATS, DEFAULT_TIME_FORMAT, RANGE_DATE_TYPES } from '../constants'
-import dayjs from '../utils/date'
+import { formatTimestampInput, formatWithDayjs } from '../utils/date'
 import { getVNodeProp } from '../utils/vnode'
 import type { FormatContext } from './types'
 
@@ -32,19 +32,18 @@ export function formatDatePicker(value: unknown, vnode: VNode, context: FormatCo
 export function formatDateScalar(value: unknown, format: string, valueFormat?: string): string {
   if (typeof value === 'string' && valueFormat) {
     if ((valueFormat === 'x' || valueFormat === 'X') && value !== '') {
-      const numeric = Number(value)
-      if (Number.isFinite(numeric)) {
-        return dayjs(valueFormat === 'X' ? numeric * 1000 : numeric).format(format)
-      }
+      const timestampText = formatTimestampInput(value, valueFormat, format)
+      if (timestampText !== null) return timestampText
     }
     if (valueFormat === format) return value
   }
   if (value instanceof Date || typeof value === 'number') {
-    return dayjs(value).format(format)
+    // 中文：无效日期沿用 dayjs 的 `Invalid Date` 文本。
+    // English: Invalid dates keep dayjs's `Invalid Date` text.
+    return formatWithDayjs(value, format) ?? 'Invalid Date'
   }
   if (typeof value === 'string') {
-    const parsed = dayjs(value)
-    return parsed.isValid() ? parsed.format(format) : value
+    return formatWithDayjs(value, format) ?? value
   }
   return String(value)
 }
@@ -61,16 +60,11 @@ export function formatTimePicker(value: unknown, vnode: VNode, context: FormatCo
   const formatOne = (item: unknown): string => {
     if (typeof item === 'string') {
       if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(item)) return item
-      if (valueFormat === 'x' || valueFormat === 'X') {
-        const numeric = Number(item)
-        if (Number.isFinite(numeric)) {
-          return dayjs(valueFormat === 'X' ? numeric * 1000 : numeric).format(format)
-        }
-      }
-      const parsed = dayjs(item)
-      return parsed.isValid() ? parsed.format(format) : item
+      const timestampText = formatTimestampInput(item, valueFormat, format)
+      if (timestampText !== null) return timestampText
+      return formatWithDayjs(item, format) ?? item
     }
-    if (item instanceof Date || typeof item === 'number') return dayjs(item).format(format)
+    if (item instanceof Date || typeof item === 'number') return formatWithDayjs(item, format) ?? 'Invalid Date'
     return String(item)
   }
   if (Array.isArray(value)) return value.map(formatOne).join(context.rangeSeparator)
