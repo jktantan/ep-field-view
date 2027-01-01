@@ -38,3 +38,5 @@ test-results
 # npm pack artifacts
 *.tgz
 .reasonix
+developer/csdn/
+.agent-teams/
