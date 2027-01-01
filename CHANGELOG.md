@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-* **release:** keep generated changelog formatted ([c90439f](https://github.com/jktantan/ep-field-view/commit/c90439f71b02acd5bdcde6b4cc9e8179a7f4cfca))
+- **release:** keep generated changelog formatted ([c90439f](https://github.com/jktantan/ep-field-view/commit/c90439f71b02acd5bdcde6b4cc9e8179a7f4cfca))
 
 ### Chores
 
-* **release:** bump version to 0.5.4 ([8b7e35a](https://github.com/jktantan/ep-field-view/commit/8b7e35a962ec4291dcf21bfe4cf6891268ce239d))
+- **release:** bump version to 0.5.4 ([8b7e35a](https://github.com/jktantan/ep-field-view/commit/8b7e35a962ec4291dcf21bfe4cf6891268ce239d))
 
 # Changelog
 

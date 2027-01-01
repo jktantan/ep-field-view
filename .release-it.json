@@ -19,7 +19,7 @@
   },
   "hooks": {
     "before:init": ["pnpm check", "pnpm build", "pnpm docs:build"],
-    "before:release": ["pnpm exec prettier --write CHANGELOG.md"]
+    "before:release": ["pnpm exec prettier --write CHANGELOG.md", "git add CHANGELOG.md"]
   },
   "plugins": {
     "@release-it/conventional-changelog": {
